@@ -1,8 +1,11 @@
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { useEffect, useRef } from 'preact/hooks';
 import type { Route } from '../lib/types';
 import { DEFAULT_CENTER, STYLE_URL } from './style';
+
+maplibregl.setWorkerUrl(workerUrl);
 
 interface Props {
   routes: Route[]; selected: number; accent: string;
