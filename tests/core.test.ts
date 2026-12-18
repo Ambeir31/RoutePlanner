@@ -45,3 +45,14 @@ describe('loop geometry', () => {
     expect(selfOverlap(out.concat([...out].reverse()))).toBeGreaterThan(0.4);
   });
 });
+
+import { DEFAULT_PREFS, loadPrefs, savePrefs } from '../src/lib/storage';
+describe('prefs', () => {
+  it('round-trips remembered choices', () => {
+    const mem: Record<string, string> = {};
+    (globalThis as any).localStorage = { getItem: (k: string) => mem[k] ?? null, setItem: (k: string, v: string) => { mem[k] = v; } };
+    expect(loadPrefs()).toEqual(DEFAULT_PREFS);
+    savePrefs({ ...DEFAULT_PREFS, unpaved: true, avoidBusy: false, sport: 'gravel', amountText: '12' });
+    expect(loadPrefs()).toMatchObject({ unpaved: true, avoidBusy: false, sport: 'gravel', amountText: '12', paved: false });
+  });
+});

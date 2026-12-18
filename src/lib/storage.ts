@@ -33,3 +33,11 @@ export const deleteRoute = (id: string) => tx('routes', 'readwrite', (s) => s.de
 export interface Place { id: string; name: string; lon: number; lat: number }
 export const savePlace = (p: Place) => tx('places', 'readwrite', (s) => s.put(p));
 export const listPlaces = () => tx<Place[]>('places', 'readonly', (s) => s.getAll());
+
+/** Remembered choices from the main screen (sport, mode, distance, switches). */
+export interface Prefs { sport: Sport; mode: 'loop' | 'ab'; byTime: boolean; amountText: string; avoidBusy: boolean; paved: boolean; unpaved: boolean }
+export const DEFAULT_PREFS: Prefs = { sport: 'run', mode: 'loop', byTime: false, amountText: '5', avoidBusy: true, paved: false, unpaved: false };
+export const loadPrefs = (): Prefs => {
+  try { return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('prefs') || '{}') }; } catch { return DEFAULT_PREFS; }
+};
+export const savePrefs = (p: Prefs) => { try { localStorage.setItem('prefs', JSON.stringify(p)); } catch { /* private mode */ } };

@@ -4,7 +4,7 @@ import { fetchIntervalsSpeeds, fetchRoutes, geocode } from './lib/api';
 import { shareGpx } from './lib/gpx';
 import { tr, type Key } from './lib/i18n';
 import { fmtDuration, kmFor, minutesFor } from './lib/pace';
-import { ACCENTS, deleteRoute, listRoutes, loadSettings, saveRoute, saveSettings, type SavedRoute, type Settings } from './lib/storage';
+import { ACCENTS, deleteRoute, listRoutes, loadPrefs, loadSettings, saveRoute, savePrefs, saveSettings, type SavedRoute, type Settings } from './lib/storage';
 import type { Mode, Route, Sport, Surface } from './lib/types';
 import { icons } from './ui/icons';
 
@@ -21,13 +21,14 @@ const getPos = (): Promise<LL | undefined> => new Promise((res) => {
 export function App() {
   const [st, setSt] = useState<Settings>(loadSettings);
   const t = (k: Key) => tr(st.lang, k);
-  const [sport, setSport] = useState<Sport>('run');
-  const [mode, setMode] = useState<Mode>('loop');
-  const [byTime, setByTime] = useState(false);
-  const [amountText, setAmountText] = useState('5');
-  const [avoidBusy, setAvoidBusy] = useState(true);
-  const [paved, setPaved] = useState(false);
-  const [unpaved, setUnpaved] = useState(false);
+  const saved0 = useRef(loadPrefs()).current;   // choices are remembered until you change them
+  const [sport, setSport] = useState<Sport>(saved0.sport);
+  const [mode, setMode] = useState<Mode>(saved0.mode);
+  const [byTime, setByTime] = useState(saved0.byTime);
+  const [amountText, setAmountText] = useState(saved0.amountText);
+  const [avoidBusy, setAvoidBusy] = useState(saved0.avoidBusy);
+  const [paved, setPaved] = useState(saved0.paved);
+  const [unpaved, setUnpaved] = useState(saved0.unpaved);
   const [hint, setHint] = useState('');
   const [gps, setGps] = useState<LL>();
   const [manualStart, setManualStart] = useState<LL>();   // only set by searching, never by tapping the map
@@ -53,6 +54,7 @@ export function App() {
   const t_ = (k: Key) => t(k);
 
   useEffect(() => { document.documentElement.style.setProperty('--accent', st.accent); saveSettings(st); document.documentElement.lang = st.lang; }, [st]);
+  useEffect(() => { savePrefs({ sport, mode, byTime, amountText, avoidBusy, paved, unpaved }); }, [sport, mode, byTime, amountText, avoidBusy, paved, unpaved]);
   useEffect(() => { locate(false); }, []);
   useEffect(() => { // lift the panel above the on-screen keyboard so what you type stays visible
     const vv = window.visualViewport; if (!vv) return;
