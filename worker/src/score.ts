@@ -1,34 +1,24 @@
-type Detail = [number, number, string][];
-export interface GhPath {
-  distance: number; ascend?: number;
-  points: { coordinates: number[][] };
-  instructions?: { sign: number }[];
-  details?: { road_class?: Detail; surface?: Detail };
-}
+import type { Edge } from './valhalla';
 const BUSY = new Set(['motorway', 'trunk', 'primary', 'secondary']);
-const CALM = new Set(['path', 'track', 'footway', 'cycleway', 'pedestrian', 'bridleway', 'steps', 'living_street', 'service']);
-const PAVED = new Set(['asphalt', 'paved', 'concrete', 'paving_stones', 'sett', 'cobblestone', 'metal', 'concrete:plates', 'concrete:lanes']);
-const UNPAVED = new Set(['unpaved', 'gravel', 'fine_gravel', 'compacted', 'dirt', 'ground', 'grass', 'sand', 'mud', 'earth', 'pebblestone', 'wood', 'ground']);
+const GREEN_USE = new Set(['footway', 'path', 'track', 'cycleway', 'pedestrian', 'bridleway', 'mountain_bike', 'cycle_street', 'living_street']);
+const UNPAVED = new Set(['compacted', 'dirt', 'gravel', 'path']);
 
-function share(path: GhPath, d: Detail | undefined, pred: (v: string) => boolean): number {
-  if (!d?.length) return 0;
+function share(edges: Edge[], pred: (e: Edge) => boolean): number {
   let hit = 0, tot = 0;
-  for (const [a, b, v] of d) { const n = b - a; tot += n; if (pred(v)) hit += n; }
+  for (const e of edges) { tot += e.length; if (pred(e)) hit += e.length; }
   return tot ? hit / tot : 0;
 }
-export function scorePath(path: GhPath) {
-  const km = path.distance / 1000;
-  const turns = (path.instructions ?? []).filter((i) => Math.abs(i.sign) >= 1 && Math.abs(i.sign) <= 3 || Math.abs(i.sign) >= 6 && Math.abs(i.sign) <= 7).length;
-  const rc = path.details?.road_class, sf = path.details?.surface;
+export function scoreEdges(edges: Edge[], distanceM: number, turns: number) {
+  const km = distanceM / 1000;
   return {
-    quiet: 1 - share(path, rc, (v) => BUSY.has(v)),
-    green: share(path, rc, (v) => CALM.has(v)),
+    quiet: edges.length ? 1 - share(edges, (e) => BUSY.has(e.road_class ?? '')) : 0.5,
+    green: share(edges, (e) => GREEN_USE.has(e.use ?? '')),
     turnsPerKm: km ? turns / km : 0,
-    paved: share(path, sf, (v) => PAVED.has(v)),
-    unpaved: share(path, sf, (v) => UNPAVED.has(v)),
+    paved: share(edges, (e) => (e.surface ?? '').startsWith('paved')),
+    unpaved: share(edges, (e) => UNPAVED.has(e.surface ?? '')),
   };
 }
-export type Scores = ReturnType<typeof scorePath>;
+export type Scores = ReturnType<typeof scoreEdges>;
 export function penalty(s: Scores, p: { avoidBusy: boolean; surface: string; surprise?: boolean }): number {
   let x = s.turnsPerKm * 0.05;
   if (p.avoidBusy) x += (1 - s.quiet) * 3;

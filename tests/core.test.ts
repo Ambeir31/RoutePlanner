@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { toGpx } from '../src/lib/gpx';
 import { kmFor, minutesFor } from '../src/lib/pace';
 import { overlap } from '../src/lib/geo';
-import { penalty, scorePath } from '../worker/src/score';
+import { penalty, scoreEdges } from '../worker/src/score';
+import { decode } from '../worker/src/valhalla';
 import nl from '../src/i18n/nl.json';
 import en from '../src/i18n/en.json';
 
@@ -19,10 +20,18 @@ describe('core', () => {
   it('converts time and distance', () => { expect(kmFor(60, 10)).toBe(10); expect(minutesFor(5, 10)).toBe(30); });
   it('computes overlap', () => { expect(overlap(route.coords, route.coords)).toBe(1); expect(overlap(route.coords, [[0, 0]])).toBe(0); });
   it('scores busy roads lower', () => {
-    const mk = (rc: string) => scorePath({ distance: 1000, points: { coordinates: [[0, 0], [1, 1]] }, details: { road_class: [[0, 1, rc]], surface: [[0, 1, 'asphalt']] } });
-    const busy = mk('primary'), calm = mk('footway');
-    expect(busy.quiet).toBe(0); expect(calm.quiet).toBe(1); expect(calm.paved).toBe(1);
+    const mk = (rc: string, use: string) => scoreEdges([{ length: 1, road_class: rc, use, surface: 'paved_smooth' }], 1000, 2);
+    const busy = mk('primary', 'road'), calm = mk('service_other', 'footway');
+    expect(busy.quiet).toBe(0); expect(calm.quiet).toBe(1); expect(calm.paved).toBe(1); expect(calm.green).toBe(1);
     expect(penalty(busy, { avoidBusy: true, surface: 'any' })).toBeGreaterThan(penalty(calm, { avoidBusy: true, surface: 'any' }));
+  });
+  it('decodes Valhalla polyline6 (round trip with an encoder)', () => {
+    const enc = (pts: number[][]) => { let out = '', pl = 0, pn = 0;
+      const e = (v: number) => { v = v < 0 ? ~(v << 1) : v << 1; let r = ''; while (v >= 0x20) { r += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; } return r + String.fromCharCode(v + 63); };
+      for (const [lon, lat] of pts) { const la = Math.round(lat * 1e6), lo = Math.round(lon * 1e6); out += e(la - pl) + e(lo - pn); pl = la; pn = lo; } return out; };
+    const src = [[4.3517, 50.8503], [4.3617, 50.8603], [4.3417, 50.8555]];
+    const got = decode(enc(src), 6);
+    got.forEach((p, i) => { expect(p[0]).toBeCloseTo(src[i][0], 5); expect(p[1]).toBeCloseTo(src[i][1], 5); });
   });
   it('has identical i18n keys', () => { expect(Object.keys(nl).sort()).toEqual(Object.keys(en).sort()); });
 });

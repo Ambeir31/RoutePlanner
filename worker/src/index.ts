@@ -1,97 +1,112 @@
 import { Hono } from 'hono';
-import { penalty, scorePath, type GhPath } from './score';
-import { selfOverlap, triangle, type LL } from './loop';
+import { penalty, scoreEdges } from './score';
+import { selfOverlap, triangle } from './loop';
+import { costing, getError, pool, resetError, vattributes, vheights, vroute, type LL, type VPath } from './valhalla';
 
-type Env = { GRAPHHOPPER_KEY: string; ASSETS: Fetcher };
+type Env = { ASSETS: Fetcher };
 const app = new Hono<{ Bindings: Env }>();
-const PROFILE = { run: 'foot', walk: 'hike', road: 'racingbike', gravel: 'mtb' } as const;
-const GH = 'https://graphhopper.com/api/1';
 
-let lastError = '';
-// Free GraphHopper plans only have a few profiles; fall back to the closest one if a profile is refused.
-const FALLBACK: Record<string, string> = { hike: 'foot', racingbike: 'bike', mtb: 'bike' };
-async function gh(env: Env, body: Record<string, unknown>): Promise<GhPath[]> {
-  const key = encodeURIComponent((env.GRAPHHOPPER_KEY ?? '').trim());
-  let profile = body.profile as string;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    // `ch.disable` (flexible mode) is NOT used: free plans reject it.
-    const payload = { points_encoded: false, instructions: true, details: ['road_class', 'surface'], elevation: attempt === 0, ...body, profile };
-    const r = await fetch(`${GH}/route?key=${key}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
-    const j = (await r.json().catch(() => ({}))) as { paths?: GhPath[]; message?: string; hints?: { message?: string }[] };
-    if (r.ok) return j.paths ?? [];
-    const msg = j.message ?? j.hints?.[0]?.message ?? 'onbekende fout';
-    lastError = `GraphHopper ${r.status}: ${msg}`;
-    if (r.status === 401 || r.status === 429) break;
-    if (/profile/i.test(msg) && FALLBACK[profile]) profile = FALLBACK[profile];
-  }
-  return [];
-}
 const cellKey = (c: number[]) => `${Math.round(c[0] * 4000)}:${Math.round(c[1] * 4000)}`;
-const cells = (p: GhPath) => new Set(p.points.coordinates.map(cellKey));
+const cells = (p: VPath) => new Set(p.coords.map(cellKey));
 const ov = (a: Set<string>, b: Set<string>) => { let h = 0; a.forEach((k) => b.has(k) && h++); return a.size ? h / a.size : 0; };
-const hash = (p: GhPath) => { const c = p.points.coordinates; return `${c.length}:${Math.round(p.distance)}:${cellKey(c[Math.floor(c.length / 2)])}`; };
+const hash = (p: VPath) => `${p.coords.length}:${Math.round(p.distance)}:${cellKey(p.coords[Math.floor(p.coords.length / 2)])}`;
 
 app.post('/api/routes', async (c) => {
   const q = await c.req.json<any>();
-  const profile = PROFILE[q.sport as keyof typeof PROFILE];
-  if (!profile) return c.json({ error: 'sport' }, 400);
-  const env = c.env;
-  lastError = '';
+  if (!['run', 'walk', 'road', 'gravel'].includes(q.sport)) return c.json({ error: 'sport' }, 400);
+  resetError();
+  const cs = costing(q.sport, !!q.avoidBusy, q.surface ?? 'any');
   const round = q.round ?? 0;
-  let paths: GhPath[] = [];
   const dist = (q.distanceKm as number) * 1000;
+  const route = (pts: LL[]) => () => vroute(pts, cs);
+  let found: (VPath | null)[] = [];
+
   if (q.mode === 'loop') {
-    // Build loops ourselves: a triangle of waypoints around the start, scaled so the real road distance matches.
+    // Triangle of waypoints around the start, scaled so the real road distance matches the request.
     const bearing0 = (round * 23) % 360;
     let r = dist / 3 / 1.35;
-    const probe = await Promise.all([0, 120, 240].map((d) => gh(env, { profile, points: triangle(q.start, r, bearing0 + d) })));
-    const got = probe.flat().map((p) => p.distance);
+    const probe = await pool([0, 120, 240].map((d) => route(triangle(q.start, r, bearing0 + d))), 3);
+    const got = probe.filter((p): p is VPath => !!p).map((p) => p.distance);
     if (got.length) r *= dist / (got.reduce((a, b) => a + b, 0) / got.length);
-    const finals = await Promise.all([0, 60, 120, 180, 240, 300].map((d, i) => gh(env, { profile, points: triangle(q.start, r * (0.9 + (i % 3) * 0.1), bearing0 + d + 30) })));
-    paths = finals.flat().concat(probe.flat());
+    const finals = await pool([0, 60, 120, 180, 240, 300].map((d, i) => route(triangle(q.start, r * (0.9 + (i % 3) * 0.1), bearing0 + d + 30))), 4);
+    found = finals.concat(probe);
   } else {
     const [a, b] = [q.start as LL, q.end as LL];
     const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dx = b[0] - a[0], dy = b[1] - a[1];
     const via = [0.2, -0.2, 0.4, -0.4].map((k) => [mx - dy * k, my + dx * k] as LL);
-    const res = await Promise.all([gh(env, { profile, points: [a, b] }), ...via.map((v) => gh(env, { profile, points: [a, v, b] }))]);
-    paths = res.flat();
+    found = await pool([route([a, b]), ...via.map((v) => route([a, v, b]))], 4);
   }
+
   const seen = new Set<string>(q.exclude ?? []);
-  const cand = paths
-    .filter((p) => p.points?.coordinates?.length > 1)
-    .map((p) => ({ p, s: scorePath(p), h: hash(p), cells: cells(p) }))
+  const loop = q.mode === 'loop';
+  const base = found.filter((p): p is VPath => !!p && p.coords.length > 1)
+    .map((p) => ({ p, h: hash(p), cells: cells(p), pre: (loop ? Math.abs(p.distance / 1000 - q.distanceKm) / q.distanceKm * 4 + selfOverlap(p.coords) * 4 : 0) + (p.turns / Math.max(0.1, p.distance / 1000)) * 0.05 }))
     .filter((x) => !seen.has(x.h))
-    .map((x) => ({ ...x, pen: penalty(x.s, q) + (q.mode === 'loop' ? Math.abs(x.p.distance / 1000 - q.distanceKm) / q.distanceKm * 4 + selfOverlap(x.p.points.coordinates) * 4 : 0) }))
-    .sort((a, b) => a.pen - b.pen);
-  const picked: typeof cand = [];
-  for (const x of cand) {
-    if (picked.every((y) => ov(x.cells, y.cells) < 0.6)) picked.push(x);
-    if (picked.length === (q.surprise ? 1 : 3)) break;
-  }
-  const routes = picked.map((x, i) => ({
-    id: x.h, label: 'ABC'[i], coords: x.p.points.coordinates, distance: x.p.distance,
-    ascent: x.p.ascend ?? 0, scores: x.s,
+    .sort((a, b) => a.pre - b.pre);
+  const diverse: typeof base = [];
+  for (const x of base) { if (diverse.every((y) => ov(x.cells, y.cells) < 0.6)) diverse.push(x); if (diverse.length === 4) break; }
+
+  // Real surface / road-class data for the best few candidates, then pick the final set.
+  const attrs = await pool(diverse.map((x) => () => vattributes(x.p.coords, cs)), 4);
+  const ranked = diverse.map((x, i) => { const s = scoreEdges(attrs[i], x.p.distance, x.p.turns); return { ...x, s, pen: x.pre + penalty(s, q) }; })
+    .sort((a, b) => a.pen - b.pen).slice(0, q.surprise ? 1 : 3);
+  const heights = await pool(ranked.map((x) => () => vheights(x.p.coords)), 3);
+
+  const routes = ranked.map((x, i) => ({
+    id: x.h, label: 'ABC'[i],
+    coords: x.p.coords.map((c, k) => (heights[i] ? [c[0], c[1], heights[i]!.ele[k]] : c)),
+    distance: x.p.distance, ascent: heights[i]?.ascent ?? 0, scores: x.s,
   }));
-  return c.json({ routes, error: routes.length ? undefined : lastError || 'Geen geschikte route gevonden' });
+  return c.json({ routes, error: routes.length ? undefined : getError() || 'Geen geschikte route gevonden' });
 });
 
-// Open /api/health in the browser to test the GraphHopper key and plan.
+// Open /api/health in the browser to test the free OpenStreetMap services.
 app.get('/api/health', async (c) => {
-  if (!c.env.GRAPHHOPPER_KEY) return c.json({ ok: false, problem: 'GRAPHHOPPER_KEY ontbreekt in Cloudflare (Settings > Variables and Secrets)' });
-  const raw = c.env.GRAPHHOPPER_KEY;
-  const out: Record<string, string> = { sleutel_lengte: String(raw.trim().length) + ' tekens (GraphHopper-sleutels zijn meestal 36)', spaties_of_regeleinden_rondom: String(raw !== raw.trim()) };
-  for (const [name, body] of Object.entries({
-    foot: { profile: 'foot', points: [[4.3517, 50.8503], [4.3617, 50.8603]] },
-    loop: { profile: 'foot', points: triangle([4.3517, 50.8503], 1200, 0) },
-  })) { lastError = ''; const p = await gh(c.env, body as any); out[name] = p.length ? `ok (${Math.round(p[0].distance)} m)` : lastError; }
+  const out: Record<string, string> = {};
+  resetError();
+  const p = await vroute(triangle([4.3517, 50.8503], 1200, 0), costing('run', true, 'any'));
+  out.routering = p ? `ok (${Math.round(p.distance)} m)` : getError();
+  const ph = await photon('Brussel', NaN, NaN);
+  out.zoeken_photon = ph?.length ? 'ok' : 'geen antwoord (reserve Nominatim is actief bij Enter)';
+  out.zoeken_nominatim = (await nominatim('Brussel', NaN, NaN)).length ? 'ok' : 'geen antwoord';
   return c.json(out);
 });
 
+const UA = { 'user-agent': 'RoutePlanner/1.0 (personal route app)' };
+type Hit = { name: string; lon: number; lat: number };
+
+async function photon(q: string, lat: number, lon: number, tries = 1): Promise<Hit[] | null> {
+  const bias = Number.isFinite(lat) && Number.isFinite(lon) ? `&lat=${lat}&lon=${lon}` : '';
+  for (let i = 0; i < tries; i++) { // the public Photon server is sometimes slow or drops a connection
+    try {
+      const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5${bias}`, { headers: UA, signal: AbortSignal.timeout(3000) });
+      if (!r.ok) continue;
+      const j = (await r.json()) as { features?: { geometry: { coordinates: [number, number] }; properties: Record<string, string> }[] };
+      return (j.features ?? []).map((f) => {
+        const p = f.properties;
+        const first = p.name ?? [p.street, p.housenumber].filter(Boolean).join(' ');
+        return { name: [first, p.city ?? p.district, p.country].filter(Boolean).join(', '), lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] };
+      });
+    } catch { /* retry */ }
+  }
+  return null;
+}
+// Nominatim's policy forbids search-as-you-type, so it is only used when the user presses Enter.
+async function nominatim(q: string, lat: number, lon: number): Promise<Hit[]> {
+  const view = Number.isFinite(lat) && Number.isFinite(lon) ? `&viewbox=${lon - 0.5},${lat + 0.5},${lon + 0.5},${lat - 0.5}&bounded=0` : '';
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=jsonv2&limit=5${view}`, { headers: UA, signal: AbortSignal.timeout(6000) });
+    if (!r.ok) return [];
+    return ((await r.json()) as { display_name: string; lat: string; lon: string }[]).map((h) => ({ name: h.display_name.split(',').slice(0, 3).join(',').trim(), lon: +h.lon, lat: +h.lat }));
+  } catch { return []; }
+}
+
 app.get('/api/geocode', async (c) => {
   const q = c.req.query('q'); if (!q) return c.json({ hits: [] });
-  const r = await fetch(`${GH}/geocode?q=${encodeURIComponent(q)}&limit=5${c.req.query('lat') && c.req.query('lon') ? `&point=${Number(c.req.query('lat'))},${Number(c.req.query('lon'))}` : ''}&key=${encodeURIComponent((c.env.GRAPHHOPPER_KEY ?? '').trim())}`);
-  const j = (await r.json()) as any;
-  return c.json({ hits: (j.hits ?? []).map((h: any) => ({ name: [h.name, h.street, h.city, h.country].filter(Boolean).join(', '), lon: h.point.lng, lat: h.point.lat })) });
+  const lat = c.req.query('lat') ? Number(c.req.query('lat')) : NaN, lon = c.req.query('lon') ? Number(c.req.query('lon')) : NaN;
+  let hits = await photon(q, lat, lon, c.req.query('final') ? 2 : 1);
+  if ((!hits || !hits.length) && c.req.query('final')) hits = await nominatim(q, lat, lon);
+  return c.json({ hits: hits ?? [] });
 });
 
 app.get('/api/intervals/sport-settings', async (c) => {

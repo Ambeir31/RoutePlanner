@@ -122,7 +122,9 @@ export function App() {
   const field = (which: 'start' | 'end', value: string, set: (v: string) => void, ph: string, has: boolean, clear: () => void) => (
     <div class="field">
       <span class={'dot ' + (which === 'start' ? 'a' : 'b')} />
-      <input value={value} placeholder={ph} onFocus={() => setActive(which)} onInput={(e) => { setActive(which); set((e.target as HTMLInputElement).value); }} />
+      <input value={value} placeholder={ph} enterkeyhint="search" onFocus={() => setActive(which)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && value.length >= 2) { setActive(which); geocode(value, gps, true).then(setHits).catch(() => setHits([])); (e.target as HTMLInputElement).blur(); } }}
+        onInput={(e) => { setActive(which); set((e.target as HTMLInputElement).value); }} />
       {has && <button class="x" aria-label="clear" onClick={clear}>{icons.close}</button>}
     </div>);
 
