@@ -10,7 +10,6 @@ import settings from '@phosphor-icons/core/assets/regular/sliders-horizontal.svg
 import refresh from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
 import save from '@phosphor-icons/core/assets/regular/heart.svg?raw';
 import garmin from '@phosphor-icons/core/assets/regular/watch.svg?raw';
-import surprise from '@phosphor-icons/core/assets/regular/shuffle.svg?raw';
 import close from '@phosphor-icons/core/assets/regular/x.svg?raw';
 import trash from '@phosphor-icons/core/assets/regular/trash.svg?raw';
 import up from '@phosphor-icons/core/assets/regular/caret-up.svg?raw';
@@ -31,7 +30,6 @@ export const icons = {
   refresh: I(refresh),
   save: I(save),
   garmin: I(garmin),
-  surprise: I(surprise),
   close: I(close),
   trash: I(trash),
   up: I(up),

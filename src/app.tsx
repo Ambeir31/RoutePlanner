@@ -92,7 +92,7 @@ export function App() {
     setFly(c); setHits([]); setActive(null);
   }
 
-  async function run(opts: { more?: boolean; surprise?: boolean } = {}) {
+  async function run(opts: { more?: boolean } = {}) {
     setErr('');
     let from = manualStart;
     if (!from) { from = (await getPos()) ?? gps; if (from) setGps(from); }
@@ -103,8 +103,7 @@ export function App() {
     const nextRound = opts.more ? round + 1 : 0;
     const exclude = opts.more ? seen : [];
     try {
-      const distanceKm = opts.surprise ? km * (0.8 + Math.random() * 0.4) : km;
-      const r = await fetchRoutes({ sport, mode, start: from, end, distanceKm, avoidBusy, surface, round: opts.surprise ? Math.floor(Math.random() * 1000) : nextRound, exclude, surprise: opts.surprise });
+            const r = await fetchRoutes({ sport, mode, start: from, end, distanceKm: km, avoidBusy, surface, round: nextRound, exclude });
       setRoutes(r); setSel(0); setRound(nextRound); setSeen(exclude.concat(r.map((x) => x.id)));
       if (r.length) setOpen(false);
     } catch (e) { setErr(`${t('error')}: ${(e as Error).message}`); } finally { setBusy(false); }
@@ -127,6 +126,17 @@ export function App() {
         onInput={(e) => { setActive(which); set((e.target as HTMLInputElement).value); }} />
       {has && <button class="x" aria-label="clear" onClick={clear}>{icons.close}</button>}
     </div>);
+
+  const amountBox = mode === 'loop' ? (
+<div class="amount">
+            <input type="text" inputMode="decimal" value={amountText} aria-label={t(byTime ? 'time' : 'distance')}
+              onInput={(e) => setAmountText((e.target as HTMLInputElement).value)} onFocus={(e) => (e.target as HTMLInputElement).select()} />
+            <span class="est">{estimate}</span>
+            <div class="unit">
+              <button class={!byTime ? 'on' : ''} onClick={() => { if (byTime) { setByTime(false); setAmountText(String(Math.round(km * 10) / 10)); } }}>km</button>
+              <button class={byTime ? 'on' : ''} onClick={() => { if (!byTime) { setByTime(true); setAmountText(String(Math.round(minutesFor(amount, speed)))); } }}>min</button>
+            </div></div>
+  ) : null;
 
   return (<>
     <MapView routes={routes} selected={sel} accent={st.accent} start={start} end={mode === 'ab' ? end : undefined} flyTo={fly} bottomPad={sheetH} />
@@ -156,22 +166,14 @@ export function App() {
             <Ic n="loop" on={mode === 'loop'} tip={t('loop')} onClick={() => setMode('loop')} />
             <Ic n="ab" on={mode === 'ab'} tip={t('ab')} onClick={() => setMode('ab')} />
           </div>
-          {mode === 'loop' ? <div class="amount">
-            <input type="text" inputMode="decimal" value={amountText} aria-label={t(byTime ? 'time' : 'distance')}
-              onInput={(e) => setAmountText((e.target as HTMLInputElement).value)} onFocus={(e) => (e.target as HTMLInputElement).select()} />
-            <span class="est">{estimate}</span>
-            <div class="unit">
-              <button class={!byTime ? 'on' : ''} onClick={() => { if (byTime) { setByTime(false); setAmountText(String(Math.round(km * 10) / 10)); } }}>km</button>
-              <button class={byTime ? 'on' : ''} onClick={() => { if (!byTime) { setByTime(true); setAmountText(String(Math.round(minutesFor(amount, speed)))); } }}>min</button>
-            </div>
-          </div> : <div class="est" style="flex:1;align-self:center">{end ? '' : t('endHint')}</div>}
+          {amountBox ?? <div class="est" style="flex:1;align-self:center">{end ? '' : t('endHint')}</div>}
         </div>
         <div class="toggles">
           <Toggle on={avoidBusy} text={t('avoidBusy')} onClick={() => setAvoidBusy(!avoidBusy)} />
           <Toggle on={paved} text={t('paved')} onClick={() => setPaved(!paved)} />
           <Toggle on={unpaved} text={t('unpaved')} onClick={() => setUnpaved(!unpaved)} />
         </div>
-      </> : null}
+      </> : (amountBox && <div class="row2">{amountBox}</div>)}
 
       {err && <div class="err">{err}</div>}
 
@@ -192,7 +194,6 @@ export function App() {
           <Ic n="garmin" cls="alt" tip={t('garmin')} onClick={() => shareGpx(current, name())} />
         </>}
         <button class="go" disabled={busy} onClick={() => run()}>{busy ? '…' : t('generate')}</button>
-        <Ic n="surprise" cls="alt" tip={t('surprise')} onClick={() => !busy && run({ surprise: true })} />
       </div>
     </div>
 
