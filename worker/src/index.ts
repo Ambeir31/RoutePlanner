@@ -11,7 +11,7 @@ async function gh(env: Env, body: Record<string, unknown>): Promise<GhPath[]> {
   const base = { points_encoded: false, instructions: true, 'ch.disable': true, details: ['road_class', 'surface'], ...body };
   // Try with elevation first; some plans reject it, so retry without.
   for (const elevation of [true, false]) {
-    const r = await fetch(`${GH}/route?key=${env.GRAPHHOPPER_KEY}`, {
+    const r = await fetch(`${GH}/route?key=${encodeURIComponent((env.GRAPHHOPPER_KEY ?? '').trim())}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...base, elevation }),
     });
     const j = (await r.json().catch(() => ({}))) as { paths?: GhPath[]; message?: string; hints?: { message?: string }[] };
@@ -73,7 +73,8 @@ app.post('/api/routes', async (c) => {
 // Open /api/health in the browser to test the GraphHopper key and plan.
 app.get('/api/health', async (c) => {
   if (!c.env.GRAPHHOPPER_KEY) return c.json({ ok: false, problem: 'GRAPHHOPPER_KEY ontbreekt in Cloudflare (Settings > Variables and Secrets)' });
-  const out: Record<string, string> = {};
+  const raw = c.env.GRAPHHOPPER_KEY;
+  const out: Record<string, string> = { sleutel_lengte: String(raw.trim().length) + ' tekens (GraphHopper-sleutels zijn meestal 36)', spaties_of_regeleinden_rondom: String(raw !== raw.trim()) };
   for (const [name, body] of Object.entries({
     foot: { profile: 'foot', points: [[4.3517, 50.8503], [4.3617, 50.8603]] },
     loop: { profile: 'foot', points: [[4.3517, 50.8503]], algorithm: 'round_trip', 'round_trip.distance': 5000, 'round_trip.seed': 1 },
@@ -83,7 +84,7 @@ app.get('/api/health', async (c) => {
 
 app.get('/api/geocode', async (c) => {
   const q = c.req.query('q'); if (!q) return c.json({ hits: [] });
-  const r = await fetch(`${GH}/geocode?q=${encodeURIComponent(q)}&limit=5&key=${c.env.GRAPHHOPPER_KEY}`);
+  const r = await fetch(`${GH}/geocode?q=${encodeURIComponent(q)}&limit=5&key=${encodeURIComponent((c.env.GRAPHHOPPER_KEY ?? '').trim())}`);
   const j = (await r.json()) as any;
   return c.json({ hits: (j.hits ?? []).map((h: any) => ({ name: [h.name, h.street, h.city, h.country].filter(Boolean).join(', '), lon: h.point.lng, lat: h.point.lat })) });
 });
