@@ -24,12 +24,23 @@ app.post('/api/routes', async (c) => {
   if (q.mode === 'loop') {
     // Triangle of waypoints around the start, scaled so the real road distance matches the request.
     const bearing0 = (round * 23) % 360;
-    let r = dist / 3 / 1.35;
-    const probe = await pool([0, 120, 240].map((d) => route(triangle(q.start, r, bearing0 + d))), 3);
-    const got = probe.filter((p): p is VPath => !!p).map((p) => p.distance);
-    if (got.length) r *= dist / (got.reduce((a, b) => a + b, 0) / got.length);
-    const finals = await pool([0, 60, 120, 180, 240, 300].map((d, i) => route(triangle(q.start, r * (0.9 + (i % 3) * 0.1), bearing0 + d + 30))), 4);
-    found = finals.concat(probe);
+    const r0 = dist / 3 / 1.35;
+    const bs = [0, 120, 240].map((d) => bearing0 + d);
+    // 1) probe three directions; each probe tells how far the real road distance is off.
+    const probe = await pool(bs.map((b) => route(triangle(q.start, r0, b))), 3);
+    const ratios = probe.map((p) => (p ? dist / p.distance : null));
+    const okR = ratios.filter((x): x is number => x != null);
+    const mean = okR.length ? okR.reduce((a, b) => a + b, 0) / okR.length : 1;
+    const rs = ratios.map((x) => r0 * (x ?? mean));
+    // 2) same directions with their own correction + three in-between directions with the mean correction.
+    const rr = (i: number) => rs[i % 3];
+    const specs = [0, 1, 2].map((i) => ({ b: bs[i], r: rr(i) })).concat([0, 1, 2].map((i) => ({ b: bs[i] + 60, r: r0 * mean })));
+    const finals = await pool(specs.map((x) => route(triangle(q.start, x.r, x.b))), 6);
+    // 3) re-correct those that are still more than 6% off.
+    const fix = await pool(finals.map((p, i) => (p && Math.abs(p.distance - dist) / dist > 0.06
+      ? route(triangle(q.start, specs[i].r * (dist / p.distance), specs[i].b))
+      : async () => p)), 6);
+    found = fix.concat(finals);
   } else {
     const [a, b] = [q.start as LL, q.end as LL];
     const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dx = b[0] - a[0], dy = b[1] - a[1];
@@ -40,17 +51,20 @@ app.post('/api/routes', async (c) => {
   const seen = new Set<string>(q.exclude ?? []);
   const loop = q.mode === 'loop';
   const base = found.filter((p): p is VPath => !!p && p.coords.length > 1)
-    .map((p) => ({ p, h: hash(p), cells: cells(p), pre: (loop ? Math.abs(p.distance / 1000 - q.distanceKm) / q.distanceKm * 4 + selfOverlap(p.coords) * 4 : 0) + (p.turns / Math.max(0.1, p.distance / 1000)) * 0.05 }))
+    .map((p) => ({ p, h: hash(p), cells: cells(p), pre: (loop ? Math.abs(p.distance / 1000 - q.distanceKm) / q.distanceKm * 12 + selfOverlap(p.coords) * 4 : 0) + (p.turns / Math.max(0.1, p.distance / 1000)) * 0.05 }))
     .filter((x) => !seen.has(x.h))
     .sort((a, b) => a.pre - b.pre);
   const diverse: typeof base = [];
   for (const x of base) { if (diverse.every((y) => ov(x.cells, y.cells) < 0.6)) diverse.push(x); if (diverse.length === 4) break; }
 
   // Real surface / road-class data for the best few candidates, then pick the final set.
-  const attrs = await pool(diverse.map((x) => () => vattributes(x.p.coords, cs)), 4);
+  const [attrs, heights0] = await Promise.all([
+    pool(diverse.map((x) => () => vattributes(x.p.coords, cs)), 4),
+    pool(diverse.map((x) => () => vheights(x.p.coords)), 4),
+  ]);
   const ranked = diverse.map((x, i) => { const s = scoreEdges(attrs[i], x.p.distance, x.p.turns); return { ...x, s, pen: x.pre + penalty(s, q) }; })
-    .sort((a, b) => a.pen - b.pen).slice(0, q.surprise ? 1 : 3);
-  const heights = await pool(ranked.map((x) => () => vheights(x.p.coords)), 3);
+    .sort((a, b) => a.pen - b.pen).slice(0, 3);
+  const heights = ranked.map((x) => heights0[diverse.findIndex((d) => d.h === x.h)]);
 
   const routes = ranked.map((x, i) => ({
     id: x.h, label: 'ABC'[i],

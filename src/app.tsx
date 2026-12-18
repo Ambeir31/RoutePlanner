@@ -110,8 +110,6 @@ export function App() {
   }
   const current = routes[sel];
   const name = () => `${t(sport)} ${(current.distance / 1000).toFixed(1)} km`;
-  async function save() { if (current) await saveRoute({ id: current.id, name: name(), sport, savedAt: Date.now(), route: current }); }
-  async function openHistory() { setSaved(await listRoutes()); setPanel('history'); }
   const estimate = byTime ? `≈ ${km.toFixed(1)} km` : `≈ ${fmtDuration(minutesFor(amount, speed))}`;
 
   const Ic = ({ n, on, tip, onClick, cls = '' }: { n: keyof typeof icons; on?: boolean; tip: string; onClick: () => void; cls?: string }) =>
@@ -129,7 +127,7 @@ export function App() {
 
   const amountBox = mode === 'loop' ? (
 <div class="amount">
-            <input type="text" inputMode="decimal" value={amountText} aria-label={t(byTime ? 'time' : 'distance')}
+            <input type="text" inputMode="decimal" placeholder="0" value={amountText} aria-label={t(byTime ? 'time' : 'distance')}
               onInput={(e) => setAmountText((e.target as HTMLInputElement).value)} onFocus={(e) => (e.target as HTMLInputElement).select()} />
             <span class="est">{estimate}</span>
             <div class="unit">
@@ -149,7 +147,6 @@ export function App() {
       </div>
       <div class="side">
         <Ic n="settings" cls="glass" tip={t('settings')} onClick={() => setPanel('settings')} />
-        <Ic n="saved" cls="glass" tip={t('history')} onClick={openHistory} />
         <Ic n="locate" cls="glass" tip={t('locate')} onClick={() => locate(true)} />
       </div>
     </div>
@@ -188,22 +185,13 @@ export function App() {
         : <div class="mini">{routes.map((r, i) => <button class={'rc' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}>{r.label} <b>{(r.distance / 1000).toFixed(1)}</b> km</button>)}</div>)}
 
       <div class="actions">
-        {routes.length > 0 && <>
-          <Ic n="refresh" cls="alt" tip={t('more')} onClick={() => run({ more: true })} />
-          <Ic n="save" cls="alt" tip={t('save')} onClick={save} />
-          <Ic n="garmin" cls="alt" tip={t('garmin')} onClick={() => shareGpx(current, name())} />
-        </>}
+        <span />
         <button class="go" disabled={busy} onClick={() => run()}>{busy ? '…' : t('generate')}</button>
+        {routes.length > 0 ? <Ic n="garmin" cls="alt end" tip={t('garmin')} onClick={() => shareGpx(current, name())} /> : <span />}
       </div>
     </div>
 
     {panel === 'settings' && <SettingsPanel st={st} setSt={setSt} t={t_} close={() => setPanel('')} />}
-    {panel === 'history' && <div class="modal">
-      <button class="ib" onClick={() => setPanel('')}>{icons.close}</button><h2>{t('history')}</h2>
-      {!saved.length && <p>{t('empty')}</p>}
-      {saved.map((s) => <div class="row"><button style="flex:1;text-align:left" onClick={() => { setRoutes([s.route]); setSel(0); setSport(s.sport); setPanel(''); setOpen(false); }}>{s.name}<br /><small>{new Date(s.savedAt).toLocaleDateString()}</small></button>
-        <button class="ib" onClick={async () => { await deleteRoute(s.id); setSaved(await listRoutes()); }}>{icons.trash}</button></div>)}
-    </div>}
   </>);
 }
 
