@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { penalty, scorePath, type GhPath } from './score';
+import { selfOverlap, triangle, type LL } from './loop';
 
 type Env = { GRAPHHOPPER_KEY: string; ASSETS: Fetcher };
 const app = new Hono<{ Bindings: Env }>();
@@ -7,17 +8,21 @@ const PROFILE = { run: 'foot', walk: 'hike', road: 'racingbike', gravel: 'mtb' }
 const GH = 'https://graphhopper.com/api/1';
 
 let lastError = '';
+// Free GraphHopper plans only have a few profiles; fall back to the closest one if a profile is refused.
+const FALLBACK: Record<string, string> = { hike: 'foot', racingbike: 'bike', mtb: 'bike' };
 async function gh(env: Env, body: Record<string, unknown>): Promise<GhPath[]> {
-  const base = { points_encoded: false, instructions: true, 'ch.disable': true, details: ['road_class', 'surface'], ...body };
-  // Try with elevation first; some plans reject it, so retry without.
-  for (const elevation of [true, false]) {
-    const r = await fetch(`${GH}/route?key=${encodeURIComponent((env.GRAPHHOPPER_KEY ?? '').trim())}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...base, elevation }),
-    });
+  const key = encodeURIComponent((env.GRAPHHOPPER_KEY ?? '').trim());
+  let profile = body.profile as string;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // `ch.disable` (flexible mode) is NOT used: free plans reject it.
+    const payload = { points_encoded: false, instructions: true, details: ['road_class', 'surface'], elevation: attempt === 0, ...body, profile };
+    const r = await fetch(`${GH}/route?key=${key}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
     const j = (await r.json().catch(() => ({}))) as { paths?: GhPath[]; message?: string; hints?: { message?: string }[] };
     if (r.ok) return j.paths ?? [];
-    lastError = `GraphHopper ${r.status}: ${j.message ?? j.hints?.[0]?.message ?? 'onbekende fout'}`;
+    const msg = j.message ?? j.hints?.[0]?.message ?? 'onbekende fout';
+    lastError = `GraphHopper ${r.status}: ${msg}`;
     if (r.status === 401 || r.status === 429) break;
+    if (/profile/i.test(msg) && FALLBACK[profile]) profile = FALLBACK[profile];
   }
   return [];
 }
@@ -34,29 +39,29 @@ app.post('/api/routes', async (c) => {
   lastError = '';
   const round = q.round ?? 0;
   let paths: GhPath[] = [];
+  const dist = (q.distanceKm as number) * 1000;
   if (q.mode === 'loop') {
-    const n = 4;
-    const calls = Array.from({ length: n }, (_, i) => gh(env, {
-      profile, points: [q.start], algorithm: 'round_trip',
-      'round_trip.distance': q.distanceKm * 1000, 'round_trip.seed': round * 100 + i,
-      heading: (i * 360) / n + round * 17,
-    }));
-    paths = (await Promise.all(calls)).flat();
+    // Build loops ourselves: a triangle of waypoints around the start, scaled so the real road distance matches.
+    const bearing0 = (round * 23) % 360;
+    let r = dist / 3 / 1.35;
+    const probe = await Promise.all([0, 120, 240].map((d) => gh(env, { profile, points: triangle(q.start, r, bearing0 + d) })));
+    const got = probe.flat().map((p) => p.distance);
+    if (got.length) r *= dist / (got.reduce((a, b) => a + b, 0) / got.length);
+    const finals = await Promise.all([0, 60, 120, 180, 240, 300].map((d, i) => gh(env, { profile, points: triangle(q.start, r * (0.9 + (i % 3) * 0.1), bearing0 + d + 30) })));
+    paths = finals.flat().concat(probe.flat());
   } else {
-    paths = await gh(env, { profile, points: [q.start, q.end], algorithm: 'alternative_route', 'alternative_route.max_paths': 3 });
-    if (paths.length < 3) {
-      const [a, b] = [q.start, q.end];
-      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dx = b[0] - a[0], dy = b[1] - a[1];
-      const extra = await Promise.all([0.25, -0.25].map((k) => gh(env, { profile, points: [a, [mx - dy * k, my + dx * k], b], algorithm: undefined })));
-      paths = paths.concat(extra.flat());
-    }
+    const [a, b] = [q.start as LL, q.end as LL];
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dx = b[0] - a[0], dy = b[1] - a[1];
+    const via = [0.2, -0.2, 0.4, -0.4].map((k) => [mx - dy * k, my + dx * k] as LL);
+    const res = await Promise.all([gh(env, { profile, points: [a, b] }), ...via.map((v) => gh(env, { profile, points: [a, v, b] }))]);
+    paths = res.flat();
   }
   const seen = new Set<string>(q.exclude ?? []);
   const cand = paths
     .filter((p) => p.points?.coordinates?.length > 1)
     .map((p) => ({ p, s: scorePath(p), h: hash(p), cells: cells(p) }))
     .filter((x) => !seen.has(x.h))
-    .map((x) => ({ ...x, pen: penalty(x.s, q) + (q.mode === 'loop' ? Math.abs(x.p.distance / 1000 - q.distanceKm) / q.distanceKm * 4 : 0) }))
+    .map((x) => ({ ...x, pen: penalty(x.s, q) + (q.mode === 'loop' ? Math.abs(x.p.distance / 1000 - q.distanceKm) / q.distanceKm * 4 + selfOverlap(x.p.points.coordinates) * 4 : 0) }))
     .sort((a, b) => a.pen - b.pen);
   const picked: typeof cand = [];
   for (const x of cand) {
@@ -77,7 +82,7 @@ app.get('/api/health', async (c) => {
   const out: Record<string, string> = { sleutel_lengte: String(raw.trim().length) + ' tekens (GraphHopper-sleutels zijn meestal 36)', spaties_of_regeleinden_rondom: String(raw !== raw.trim()) };
   for (const [name, body] of Object.entries({
     foot: { profile: 'foot', points: [[4.3517, 50.8503], [4.3617, 50.8603]] },
-    loop: { profile: 'foot', points: [[4.3517, 50.8503]], algorithm: 'round_trip', 'round_trip.distance': 5000, 'round_trip.seed': 1 },
+    loop: { profile: 'foot', points: triangle([4.3517, 50.8503], 1200, 0) },
   })) { lastError = ''; const p = await gh(c.env, body as any); out[name] = p.length ? `ok (${Math.round(p[0].distance)} m)` : lastError; }
   return c.json(out);
 });

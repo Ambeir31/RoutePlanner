@@ -26,3 +26,22 @@ describe('core', () => {
   });
   it('has identical i18n keys', () => { expect(Object.keys(nl).sort()).toEqual(Object.keys(en).sort()); });
 });
+
+import { offset, selfOverlap, triangle } from '../worker/src/loop';
+import { haversine } from '../src/lib/geo';
+describe('loop geometry', () => {
+  it('offsets by the requested distance', () => {
+    const p: [number, number] = [4.35, 50.85];
+    expect(Math.abs(haversine(p, offset(p, 45, 1000)) - 1000)).toBeLessThan(5);
+  });
+  it('builds a closed triangle with ~r sides', () => {
+    const t = triangle([4.35, 50.85], 1000, 0);
+    expect(t).toHaveLength(4); expect(t[0]).toEqual(t[3]);
+    expect(Math.abs(haversine(t[1], t[2]) - 1000)).toBeLessThan(10);
+  });
+  it('detects out-and-back overlap', () => {
+    const out = Array.from({ length: 60 }, (_, i) => [4.35 + i * 0.0005, 50.85]);
+    expect(selfOverlap(out)).toBe(0);
+    expect(selfOverlap(out.concat([...out].reverse()))).toBeGreaterThan(0.4);
+  });
+});
