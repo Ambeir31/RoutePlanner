@@ -10,12 +10,12 @@ maplibregl.setWorkerUrl(workerUrl);
 interface Props {
   routes: Route[]; selected: number; accent: string;
   start?: [number, number]; end?: [number, number];
-  onTap: (c: [number, number]) => void; onLongPress: (c: [number, number]) => void;
+  bottomPad: number;
   flyTo?: [number, number] | null;
 }
 const marker = (cls: string, color: string, txt: string) => {
   const el = document.createElement('div');
-  el.style.cssText = `width:18px;height:18px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 0 2px ${color}66;`;
+  el.style.cssText = `width:14px;height:14px;border-radius:50%;background:${color};border:2px solid #fff;box-shadow:0 0 0 4px ${color}55;`;
   el.title = txt; el.className = cls; return el;
 };
 
@@ -28,11 +28,6 @@ export function MapView(p: Props) {
   useEffect(() => {
     const m = new maplibregl.Map({ container: box.current!, style: STYLE_URL, center: DEFAULT_CENTER, zoom: 12, attributionControl: { compact: true } });
     map.current = m;
-    m.on('click', (e) => cb.current.onTap([e.lngLat.lng, e.lngLat.lat]));
-    let timer: number | undefined;
-    m.on('contextmenu', (e) => cb.current.onLongPress([e.lngLat.lng, e.lngLat.lat]));
-    m.on('touchstart', (e) => { if (e.points.length === 1) timer = window.setTimeout(() => cb.current.onLongPress([e.lngLat.lng, e.lngLat.lat]), 600); });
-    ['touchend', 'touchmove', 'dragstart'].forEach((ev) => m.on(ev as 'touchend', () => clearTimeout(timer)));
     return () => m.remove();
   }, []);
 
@@ -52,15 +47,15 @@ export function MapView(p: Props) {
       });
       for (let i = p.routes.length; i < 3; i++) if (m.getLayer(`route-${i}`)) { m.removeLayer(`route-${i}`); m.removeSource(`route-${i}`); }
       const sel = p.routes[p.selected];
-      if (sel && (m as any)._fitKey !== sel.id) {
-        (m as any)._fitKey = sel.id;
+      if (sel && (m as any)._fitKey !== `${sel.id}|${Math.round(p.bottomPad / 40)}`) {
+        (m as any)._fitKey = `${sel.id}|${Math.round(p.bottomPad / 40)}`;
         const b = new maplibregl.LngLatBounds();
         sel.coords.forEach((c) => b.extend([c[0], c[1]]));
-        m.fitBounds(b, { padding: { top: 90, bottom: 330, left: 40, right: 40 }, duration: 600 });
+        m.fitBounds(b, { padding: { top: 130, bottom: p.bottomPad + 24, left: 50, right: 60 }, duration: 600 });
       }
     };
     if (m.isStyleLoaded()) draw(); else m.once('load', draw);
-  }, [p.routes, p.selected, p.accent]);
+  }, [p.routes, p.selected, p.accent, p.bottomPad]);
 
   useEffect(() => {
     const m = map.current!;

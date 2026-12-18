@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { MapView } from './map/MapView';
 import { fetchIntervalsSpeeds, fetchRoutes, geocode } from './lib/api';
 import { shareGpx } from './lib/gpx';
@@ -8,8 +8,15 @@ import { ACCENTS, deleteRoute, listRoutes, loadSettings, saveRoute, saveSettings
 import type { Mode, Route, Sport, Surface } from './lib/types';
 import { icons } from './ui/icons';
 
+declare const __BUILD__: string;
 const SPORTS: Sport[] = ['run', 'walk', 'road', 'gravel'];
 type LL = [number, number];
+type Hit = { name: string; lon: number; lat: number };
+
+const getPos = (): Promise<LL | undefined> => new Promise((res) => {
+  if (!navigator.geolocation) return res(undefined);
+  navigator.geolocation.getCurrentPosition((p) => res([p.coords.longitude, p.coords.latitude]), () => res(undefined), { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 });
+});
 
 export function App() {
   const [st, setSt] = useState<Settings>(loadSettings);
@@ -17,134 +24,176 @@ export function App() {
   const [sport, setSport] = useState<Sport>('run');
   const [mode, setMode] = useState<Mode>('loop');
   const [byTime, setByTime] = useState(false);
-  const [amountText, setAmountText] = useState('5'); // km or minutes, typed by the user
+  const [amountText, setAmountText] = useState('5');
   const [avoidBusy, setAvoidBusy] = useState(true);
   const [paved, setPaved] = useState(false);
   const [unpaved, setUnpaved] = useState(false);
   const [hint, setHint] = useState('');
-  const [start, setStart] = useState<LL>();
+  const [gps, setGps] = useState<LL>();
+  const [manualStart, setManualStart] = useState<LL>();   // only set by searching, never by tapping the map
   const [end, setEnd] = useState<LL>();
+  const [qs, setQs] = useState(''); const [qe, setQe] = useState('');
+  const [active, setActive] = useState<'start' | 'end' | null>(null);
+  const [hits, setHits] = useState<Hit[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [sel, setSel] = useState(0);
   const [round, setRound] = useState(0);
   const [seen, setSeen] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [q, setQ] = useState('');
-  const [hits, setHits] = useState<{ name: string; lon: number; lat: number }[]>([]);
   const [fly, setFly] = useState<LL | null>(null);
+  const [open, setOpen] = useState(true);
+  const [sheetH, setSheetH] = useState(300);
   const [panel, setPanel] = useState<'' | 'settings' | 'history'>('');
   const [saved, setSaved] = useState<SavedRoute[]>([]);
+  const sheet = useRef<HTMLDivElement>(null);
+
+  const start = manualStart ?? gps;
+  const t_ = (k: Key) => t(k);
 
   useEffect(() => { document.documentElement.style.setProperty('--accent', st.accent); saveSettings(st); document.documentElement.lang = st.lang; }, [st]);
-  useEffect(() => { locate(); }, []);
+  useEffect(() => { locate(false); }, []);
   useEffect(() => {
-    if (q.length < 3) return setHits([]);
-    const h = setTimeout(() => geocode(q).then(setHits).catch(() => setHits([])), 350);
+    const ro = new ResizeObserver(() => setSheetH(sheet.current?.offsetHeight ?? 300));
+    if (sheet.current) ro.observe(sheet.current);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    const text = active === 'start' ? qs : active === 'end' ? qe : '';
+    if (text.length < 3) return setHits([]);
+    const h = setTimeout(() => geocode(text, gps).then(setHits).catch(() => setHits([])), 350);
     return () => clearTimeout(h);
-  }, [q]);
+  }, [qs, qe, active]);
 
   const amount = Math.max(0, parseFloat(amountText.replace(',', '.')) || 0);
   const surface: Surface = paved && unpaved ? 'mixed' : paved ? 'paved' : unpaved ? 'unpaved' : 'any';
   const speed = st.speed[sport];
   const km = byTime ? kmFor(amount, speed) : amount;
-  const say = (txt: string) => { setHint(txt); window.clearTimeout((say as any).t); (say as any).t = window.setTimeout(() => setHint(''), 1600); };
-  function locate() {
-    navigator.geolocation?.getCurrentPosition((p) => { const c: LL = [p.coords.longitude, p.coords.latitude]; setStart(c); setFly(c); }, () => {}, { enableHighAccuracy: true });
+  const say = (txt: string) => { setHint(txt); window.clearTimeout((say as any).t); (say as any).t = window.setTimeout(() => setHint(''), 1400); };
+
+  async function locate(reset = true) {
+    if (reset) { setManualStart(undefined); setQs(''); }
+    const p = await getPos();
+    if (p) { setGps(p); if (reset || !manualStart) setFly(p); }
   }
+  function pick(h: Hit) {
+    const c: LL = [h.lon, h.lat];
+    const short = h.name.split(',').slice(0, 2).join(',');
+    if (active === 'end') { setEnd(c); setQe(short); } else { setManualStart(c); setQs(short); }
+    setFly(c); setHits([]); setActive(null);
+  }
+
   async function run(opts: { more?: boolean; surprise?: boolean } = {}) {
+    setErr('');
+    let from = manualStart;
+    if (!from) { from = (await getPos()) ?? gps; if (from) setGps(from); }
+    if (!from) return setErr(t('noLocation'));
+    if (mode === 'ab' && !end) return setErr(t('endHint'));
     if (mode === 'loop' && km < 0.5) return setErr(t('enterDistance'));
-    if (!start || (mode === 'ab' && !end)) return setErr(mode === 'ab' && start ? t('endHint') : t('tapStart'));
-    setBusy(true); setErr('');
+    setBusy(true);
     const nextRound = opts.more ? round + 1 : 0;
     const exclude = opts.more ? seen : [];
     try {
       const distanceKm = opts.surprise ? km * (0.8 + Math.random() * 0.4) : km;
-      const r = await fetchRoutes({ sport, mode, start, end, distanceKm, avoidBusy, surface, round: opts.surprise ? Math.floor(Math.random() * 1000) : nextRound, exclude, surprise: opts.surprise });
-      if (!r.length) setErr(t('error'));
+      const r = await fetchRoutes({ sport, mode, start: from, end, distanceKm, avoidBusy, surface, round: opts.surprise ? Math.floor(Math.random() * 1000) : nextRound, exclude, surprise: opts.surprise });
       setRoutes(r); setSel(0); setRound(nextRound); setSeen(exclude.concat(r.map((x) => x.id)));
+      if (r.length) setOpen(false);
     } catch (e) { setErr(`${t('error')}: ${(e as Error).message}`); } finally { setBusy(false); }
   }
   const current = routes[sel];
   const name = () => `${t(sport)} ${(current.distance / 1000).toFixed(1)} km`;
-  async function save() {
-    if (!current) return;
-    await saveRoute({ id: current.id, name: name(), sport, savedAt: Date.now(), route: current });
-  }
+  async function save() { if (current) await saveRoute({ id: current.id, name: name(), sport, savedAt: Date.now(), route: current }); }
   async function openHistory() { setSaved(await listRoutes()); setPanel('history'); }
-  const label = byTime ? `≈ ${km.toFixed(1)} km` : `≈ ${fmtDuration(minutesFor(amount, speed))}`;
+  const estimate = byTime ? `≈ ${km.toFixed(1)} km` : `≈ ${fmtDuration(minutesFor(amount, speed))}`;
+
   const Ic = ({ n, on, tip, onClick, cls = '' }: { n: keyof typeof icons; on?: boolean; tip: string; onClick: () => void; cls?: string }) =>
     <button class={`ib ${cls}${on ? ' on' : ''}`} aria-label={tip} onClick={() => { say(tip); onClick(); }}>{icons[n]}</button>;
   const Toggle = ({ on, text, onClick }: { on: boolean; text: string; onClick: () => void }) =>
     <button class="tg" role="switch" aria-checked={on} onClick={onClick}><span>{text}</span><i class={on ? 'on' : ''} /></button>;
+  const field = (which: 'start' | 'end', value: string, set: (v: string) => void, ph: string, has: boolean, clear: () => void) => (
+    <div class="field">
+      <span class={'dot ' + (which === 'start' ? 'a' : 'b')} />
+      <input value={value} placeholder={ph} onFocus={() => setActive(which)} onInput={(e) => { setActive(which); set((e.target as HTMLInputElement).value); }} />
+      {has && <button class="x" aria-label="clear" onClick={clear}>{icons.close}</button>}
+    </div>);
 
   return (<>
-    <MapView routes={routes} selected={sel} accent={st.accent} start={start} end={mode === 'ab' ? end : undefined} flyTo={fly}
-      onTap={(c) => setStart(c)} onLongPress={(c) => { if (mode === 'ab') setEnd(c); }} />
+    <MapView routes={routes} selected={sel} accent={st.accent} start={start} end={mode === 'ab' ? end : undefined} flyTo={fly} bottomPad={sheetH} />
+
     <div class="top">
-      <input class="pill search" placeholder={t('search')} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-      <Ic n="locate" cls="pill icon" tip={t('locate')} onClick={locate} />
-      <Ic n="saved" cls="pill icon" tip={t('history')} onClick={openHistory} />
-      <Ic n="settings" cls="pill icon" tip={t('settings')} onClick={() => setPanel('settings')} />
+      <div class="glass search">
+        {field('start', qs, setQs, t('myLocation'), !!manualStart, () => { setManualStart(undefined); setQs(''); })}
+        {mode === 'ab' && field('end', qe, setQe, t('destination'), !!end, () => { setEnd(undefined); setQe(''); })}
+        {hits.length > 0 && <div class="hits">{hits.map((h) => <button onClick={() => pick(h)}>{h.name}</button>)}</div>}
+      </div>
+      <div class="side">
+        <Ic n="settings" cls="glass" tip={t('settings')} onClick={() => setPanel('settings')} />
+        <Ic n="saved" cls="glass" tip={t('history')} onClick={openHistory} />
+        <Ic n="locate" cls="glass" tip={t('locate')} onClick={() => locate(true)} />
+      </div>
     </div>
-    {hint && <div class="hint">{hint}</div>}
-    {hits.length > 0 && <div class="hits">{hits.map((h) => <button onClick={() => { const c: LL = [h.lon, h.lat]; setStart(c); setFly(c); setHits([]); setQ(''); }}>{h.name}</button>)}</div>}
-    <div class="sheet">
-      <div class="grip" />
-      <div class="seg">{SPORTS.map((s) => <Ic n={s} on={sport === s} tip={t(s)} onClick={() => setSport(s)} />)}</div>
-      <div class="row2">
-        <div class="seg">
-          <Ic n="loop" on={mode === 'loop'} tip={t('loop')} onClick={() => setMode('loop')} />
-          <Ic n="ab" on={mode === 'ab'} tip={t('ab')} onClick={() => setMode('ab')} />
-        </div>
-        {mode === 'loop' && <div class="amount">
-          <input type="text" inputMode="decimal" value={amountText} aria-label={t(byTime ? 'time' : 'distance')}
-            onInput={(e) => setAmountText((e.target as HTMLInputElement).value)} onFocus={(e) => (e.target as HTMLInputElement).select()} />
-          <div class="unit">
-            <button class={!byTime ? 'on' : ''} onClick={() => { if (byTime) { setByTime(false); setAmountText(String(Math.round(km * 10) / 10)); } }}>km</button>
-            <button class={byTime ? 'on' : ''} onClick={() => { if (!byTime) { setByTime(true); setAmountText(String(Math.round(minutesFor(amount, speed)))); } }}>min</button>
+
+    {hint && <div class="hint" style={`bottom:${sheetH + 22}px`}>{hint}</div>}
+
+    <div class="glass sheet" ref={sheet}>
+      <button class="handle" aria-label={t(open ? 'collapse' : 'expand')} onClick={() => setOpen(!open)}><span />{open ? icons.down : icons.up}</button>
+
+      {open ? <>
+        <div class="seg">{SPORTS.map((s) => <Ic n={s} on={sport === s} tip={t(s)} onClick={() => setSport(s)} />)}</div>
+        <div class="row2">
+          <div class="seg">
+            <Ic n="loop" on={mode === 'loop'} tip={t('loop')} onClick={() => setMode('loop')} />
+            <Ic n="ab" on={mode === 'ab'} tip={t('ab')} onClick={() => setMode('ab')} />
           </div>
-        </div>}
-      </div>
-      {mode === 'loop' && <div class="chips">{[5, 10, 15, 21].map((n) => <button class={!byTime && amount === n ? 'on' : ''} onClick={() => { setByTime(false); setAmountText(String(n)); }}>{n}</button>)}<span class="est">{label}</span></div>}
-      {mode === 'ab' && <div class="est">{end ? '✓' : t('endHint')}</div>}
-      <div class="toggles">
-        <Toggle on={avoidBusy} text={t('avoidBusy')} onClick={() => setAvoidBusy(!avoidBusy)} />
-        <Toggle on={paved} text={t('paved')} onClick={() => setPaved(!paved)} />
-        <Toggle on={unpaved} text={t('unpaved')} onClick={() => setUnpaved(!unpaved)} />
-      </div>
+          {mode === 'loop' ? <div class="amount">
+            <input type="text" inputMode="decimal" value={amountText} aria-label={t(byTime ? 'time' : 'distance')}
+              onInput={(e) => setAmountText((e.target as HTMLInputElement).value)} onFocus={(e) => (e.target as HTMLInputElement).select()} />
+            <div class="unit">
+              <button class={!byTime ? 'on' : ''} onClick={() => { if (byTime) { setByTime(false); setAmountText(String(Math.round(km * 10) / 10)); } }}>km</button>
+              <button class={byTime ? 'on' : ''} onClick={() => { if (!byTime) { setByTime(true); setAmountText(String(Math.round(minutesFor(amount, speed)))); } }}>min</button>
+            </div>
+          </div> : <div class="est" style="flex:1;align-self:center">{end ? '' : t('endHint')}</div>}
+        </div>
+        {mode === 'loop' && <div class="chips">{[5, 10, 15, 21].map((n) => <button class={!byTime && amount === n ? 'on' : ''} onClick={() => { setByTime(false); setAmountText(String(n)); }}>{n}</button>)}<span class="est">{estimate}</span></div>}
+        <div class="toggles">
+          <Toggle on={avoidBusy} text={t('avoidBusy')} onClick={() => setAvoidBusy(!avoidBusy)} />
+          <Toggle on={paved} text={t('paved')} onClick={() => setPaved(!paved)} />
+          <Toggle on={unpaved} text={t('unpaved')} onClick={() => setUnpaved(!unpaved)} />
+        </div>
+      </> : null}
+
       {err && <div class="err">{err}</div>}
-      {routes.length > 0 && <>
-        <div class="cards">{routes.map((r, i) => (
+
+      {routes.length > 0 && (open
+        ? <div class="cards">{routes.map((r, i) => (
           <button class={'card' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}>
             <b>{(r.distance / 1000).toFixed(1)}<em>km</em></b>
             <small>{fmtDuration(minutesFor(r.distance / 1000, speed))} · ↑{Math.round(r.ascent)} m</small>
-            <small>{t('pavedPct')} {Math.round(r.scores.paved * 100)}%</small>
-            <small>{t('quiet')} {Math.round(r.scores.quiet * 100)}% · {t('green')} {Math.round(r.scores.green * 100)}%</small>
-            <small>{t('turns')} {r.scores.turnsPerKm.toFixed(1)}</small>
+            <small>{t('pavedPct')} {Math.round(r.scores.paved * 100)}% · {t('quiet')} {Math.round(r.scores.quiet * 100)}%</small>
+            <small>{t('green')} {Math.round(r.scores.green * 100)}% · {t('turns')} {r.scores.turnsPerKm.toFixed(1)}</small>
           </button>))}</div>
-        <div class="actions">
+        : <div class="mini">{routes.map((r, i) => <button class={'rc' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}>{r.label} <b>{(r.distance / 1000).toFixed(1)}</b> km</button>)}</div>)}
+
+      <div class="actions">
+        {routes.length > 0 && <>
           <Ic n="refresh" cls="alt" tip={t('more')} onClick={() => run({ more: true })} />
           <Ic n="save" cls="alt" tip={t('save')} onClick={save} />
           <Ic n="garmin" cls="alt" tip={t('garmin')} onClick={() => shareGpx(current, name())} />
-        </div>
-      </>}
-      <div class="actions" style="margin-top:8px">
+        </>}
         <button class="go" disabled={busy} onClick={() => run()}>{busy ? t('loading') : t('generate')}</button>
         <Ic n="surprise" cls="alt" tip={t('surprise')} onClick={() => !busy && run({ surprise: true })} />
       </div>
     </div>
-    {panel === 'settings' && <SettingsPanel st={st} setSt={setSt} t={t} close={() => setPanel('')} />}
+
+    {panel === 'settings' && <SettingsPanel st={st} setSt={setSt} t={t_} close={() => setPanel('')} />}
     {panel === 'history' && <div class="modal">
       <button class="ib" onClick={() => setPanel('')}>{icons.close}</button><h2>{t('history')}</h2>
       {!saved.length && <p>{t('empty')}</p>}
-      {saved.map((s) => <div class="row"><button style="flex:1;text-align:left" onClick={() => { setRoutes([s.route]); setSel(0); setSport(s.sport); setPanel(''); }}>{s.name}<br /><small>{new Date(s.savedAt).toLocaleDateString()}</small></button>
+      {saved.map((s) => <div class="row"><button style="flex:1;text-align:left" onClick={() => { setRoutes([s.route]); setSel(0); setSport(s.sport); setPanel(''); setOpen(false); }}>{s.name}<br /><small>{new Date(s.savedAt).toLocaleDateString()}</small></button>
         <button class="ib" onClick={async () => { await deleteRoute(s.id); setSaved(await listRoutes()); }}>{icons.trash}</button></div>)}
     </div>}
   </>);
 }
-
-declare const __BUILD__: string;
 
 function SettingsPanel({ st, setSt, t, close }: { st: Settings; setSt: (s: Settings) => void; t: (k: Key) => string; close: () => void }) {
   const [msg, setMsg] = useState('');

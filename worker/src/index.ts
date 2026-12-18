@@ -89,7 +89,7 @@ app.get('/api/health', async (c) => {
 
 app.get('/api/geocode', async (c) => {
   const q = c.req.query('q'); if (!q) return c.json({ hits: [] });
-  const r = await fetch(`${GH}/geocode?q=${encodeURIComponent(q)}&limit=5&key=${encodeURIComponent((c.env.GRAPHHOPPER_KEY ?? '').trim())}`);
+  const r = await fetch(`${GH}/geocode?q=${encodeURIComponent(q)}&limit=5${c.req.query('lat') && c.req.query('lon') ? `&point=${Number(c.req.query('lat'))},${Number(c.req.query('lon'))}` : ''}&key=${encodeURIComponent((c.env.GRAPHHOPPER_KEY ?? '').trim())}`);
   const j = (await r.json()) as any;
   return c.json({ hits: (j.hits ?? []).map((h: any) => ({ name: [h.name, h.street, h.city, h.country].filter(Boolean).join(', '), lon: h.point.lng, lat: h.point.lat })) });
 });

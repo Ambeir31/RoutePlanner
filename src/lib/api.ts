@@ -6,8 +6,8 @@ export async function fetchRoutes(p: RequestParams): Promise<Route[]> {
   if (!j.routes.length && j.error) throw new Error(j.error);
   return j.routes;
 }
-export async function geocode(q: string) {
-  const r = await fetch(`/api/geocode?q=${encodeURIComponent(q)}`);
+export async function geocode(q: string, near?: [number, number]) {
+  const r = await fetch(`/api/geocode?q=${encodeURIComponent(q)}${near ? `&lon=${near[0]}&lat=${near[1]}` : ''}`);
   return ((await r.json()) as { hits: { name: string; lon: number; lat: number }[] }).hits;
 }
 /** Returns speeds in km/h per sport from intervals.icu threshold pace/speed. */

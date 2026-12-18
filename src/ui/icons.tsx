@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 const I = (c: ComponentChildren) => (
-  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{c}</svg>
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{c}</svg>
 );
 export const icons = {
   run: I(<><circle cx="15" cy="4" r="2" /><path d="M4 21l4-5 3 2 2-6-4-2-3 3M14 11l3 3h3M12 17l2 4" /></>),
@@ -16,6 +16,8 @@ export const icons = {
   save: I(<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />),
   garmin: I(<><circle cx="12" cy="12" r="6" /><path d="M12 10v2l1 1M16.1 7.7l-.8-4a2 2 0 0 0-2-1.7h-2.7a2 2 0 0 0-2 1.7l-.8 4M7.9 16.3l.8 4a2 2 0 0 0 2 1.7h2.7a2 2 0 0 0 2-1.7l.8-4" /></>),
   surprise: I(<><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" /><path d="m18 2 4 4-4 4" /><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2" /><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8" /><path d="m18 14 4 4-4 4" /></>),
+  down: I(<path d="m6 9 6 6 6-6" />),
+  up: I(<path d="m18 15-6-6-6 6" />),
   close: I(<path d="M18 6 6 18M6 6l12 12" />),
   trash: I(<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />),
 };
