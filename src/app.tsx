@@ -186,7 +186,7 @@ export function App() {
             <small>{t('pavedPct')} {Math.round(r.scores.paved * 100)}% · {t('quiet')} {Math.round(r.scores.quiet * 100)}%</small>
             <small>{t('green')} {Math.round(r.scores.green * 100)}% · {t('turns')} {r.scores.turnsPerKm.toFixed(1)}</small>
           </button>))}</div>
-        : <div class="mini">{routes.map((r, i) => <button class={'rc' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}>{r.label} <b>{(r.distance / 1000).toFixed(1)}</b> km</button>)}</div>)}
+        : <div class="mini">{routes.map((r, i) => <button class={'rc' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}><span>{r.label} <b>{(r.distance / 1000).toFixed(1)}</b> km</span><small>{fmtDuration(minutesFor(r.distance / 1000, speed))}{r.ascent > 0 ? ` · ↑${Math.round(r.ascent)} m` : ''}</small></button>)}</div>)}
 
       <div class="actions">
         {routes.length > 0 ? <Ic n="refresh" cls="alt" tip={t('more')} onClick={() => !busy && run({ more: true })} /> : <span />}
