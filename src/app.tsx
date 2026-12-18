@@ -44,6 +44,7 @@ export function App() {
   const [fly, setFly] = useState<LL | null>(null);
   const [open, setOpen] = useState(true);
   const [sheetH, setSheetH] = useState(300);
+  const [kb, setKb] = useState(0);
   const [panel, setPanel] = useState<'' | 'settings' | 'history'>('');
   const [saved, setSaved] = useState<SavedRoute[]>([]);
   const sheet = useRef<HTMLDivElement>(null);
@@ -53,6 +54,12 @@ export function App() {
 
   useEffect(() => { document.documentElement.style.setProperty('--accent', st.accent); saveSettings(st); document.documentElement.lang = st.lang; }, [st]);
   useEffect(() => { locate(false); }, []);
+  useEffect(() => { // lift the panel above the on-screen keyboard so what you type stays visible
+    const vv = window.visualViewport; if (!vv) return;
+    const f = () => setKb(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    vv.addEventListener('resize', f); vv.addEventListener('scroll', f); f();
+    return () => { vv.removeEventListener('resize', f); vv.removeEventListener('scroll', f); };
+  }, []);
   useEffect(() => {
     const ro = new ResizeObserver(() => setSheetH(sheet.current?.offsetHeight ?? 300));
     if (sheet.current) ro.observe(sheet.current);
@@ -133,9 +140,9 @@ export function App() {
       </div>
     </div>
 
-    {hint && <div class="hint" style={`bottom:${sheetH + 22}px`}>{hint}</div>}
+    {hint && <div class="hint" style={`bottom:${sheetH + kb + 22}px`}>{hint}</div>}
 
-    <div class="glass sheet" ref={sheet}>
+    <div class="glass sheet" ref={sheet} style={kb ? `bottom:${kb + 8}px;max-height:${Math.max(160, window.innerHeight - kb - 90)}px` : ''}>
       <button class="handle" aria-label={t(open ? 'collapse' : 'expand')} onClick={() => setOpen(!open)}><span />{open ? icons.down : icons.up}</button>
 
       {open ? <>
@@ -148,13 +155,13 @@ export function App() {
           {mode === 'loop' ? <div class="amount">
             <input type="text" inputMode="decimal" value={amountText} aria-label={t(byTime ? 'time' : 'distance')}
               onInput={(e) => setAmountText((e.target as HTMLInputElement).value)} onFocus={(e) => (e.target as HTMLInputElement).select()} />
+            <span class="est">{estimate}</span>
             <div class="unit">
               <button class={!byTime ? 'on' : ''} onClick={() => { if (byTime) { setByTime(false); setAmountText(String(Math.round(km * 10) / 10)); } }}>km</button>
               <button class={byTime ? 'on' : ''} onClick={() => { if (!byTime) { setByTime(true); setAmountText(String(Math.round(minutesFor(amount, speed)))); } }}>min</button>
             </div>
           </div> : <div class="est" style="flex:1;align-self:center">{end ? '' : t('endHint')}</div>}
         </div>
-        {mode === 'loop' && <div class="chips">{[5, 10, 15, 21].map((n) => <button class={!byTime && amount === n ? 'on' : ''} onClick={() => { setByTime(false); setAmountText(String(n)); }}>{n}</button>)}<span class="est">{estimate}</span></div>}
         <div class="toggles">
           <Toggle on={avoidBusy} text={t('avoidBusy')} onClick={() => setAvoidBusy(!avoidBusy)} />
           <Toggle on={paved} text={t('paved')} onClick={() => setPaved(!paved)} />
@@ -180,7 +187,7 @@ export function App() {
           <Ic n="save" cls="alt" tip={t('save')} onClick={save} />
           <Ic n="garmin" cls="alt" tip={t('garmin')} onClick={() => shareGpx(current, name())} />
         </>}
-        <button class="go" disabled={busy} onClick={() => run()}>{busy ? t('loading') : t('generate')}</button>
+        <button class="go" disabled={busy} onClick={() => run()}>{busy ? '…' : t('generate')}</button>
         <Ic n="surprise" cls="alt" tip={t('surprise')} onClick={() => !busy && run({ surprise: true })} />
       </div>
     </div>
