@@ -11,6 +11,19 @@ const cells = (p: VPath) => new Set(p.coords.map(cellKey));
 const ov = (a: Set<string>, b: Set<string>) => { let h = 0; a.forEach((k) => b.has(k) && h++); return a.size ? h / a.size : 0; };
 const hash = (p: VPath) => `${p.coords.length}:${Math.round(p.distance)}:${cellKey(p.coords[Math.floor(p.coords.length / 2)])}`;
 
+app.post('/api/details', async (c) => {
+  try {
+    const q = await c.req.json<any>();
+    const cs = costing(q.sport, !!q.avoidBusy, q.surface ?? 'any');
+    const list = q.routes as { coords: number[][]; distance: number; turns: number }[];
+    const [attrs, hs] = await Promise.all([
+      pool(list.map((r) => () => vattributes(r.coords, cs)), 3),
+      pool(list.map((r) => () => vheights(r.coords)), 3),
+    ]);
+    return c.json({ details: list.map((r, i) => ({ scores: scoreEdges(attrs[i], r.distance, r.turns), ascent: hs[i]?.ascent ?? 0, ele: hs[i]?.ele ?? null })) });
+  } catch (e) { return c.json({ details: [], error: (e as Error).message }); }
+});
+
 app.post('/api/routes', async (c) => {
   try { return await generate(c); } catch (e) { return c.json({ routes: [], error: `Serverfout: ${(e as Error).message}` }); }
 });
@@ -58,6 +71,12 @@ async function generate(c: Context) {
     .sort((a, b) => a.pre - b.pre);
   const diverse: typeof base = [];
   for (const x of base) { if (diverse.every((y) => ov(x.cells, y.cells) < 0.6)) diverse.push(x); if (diverse.length === 3) break; }
+
+  if (q.fast) {
+    const zero = { quiet: 0, green: 0, paved: 0, unpaved: 0, turnsPerKm: 0 };
+    const routes = diverse.map((x, i) => ({ id: x.h, label: 'ABC'[i], coords: x.p.coords, distance: x.p.distance, ascent: 0, scores: { ...zero, turnsPerKm: x.p.turns / Math.max(0.1, x.p.distance / 1000) } }));
+    return c.json({ routes, error: routes.length ? undefined : getError() || 'Geen geschikte route gevonden' });
+  }
 
   // Real surface / road-class data for the best few candidates, then pick the final set.
   const [attrs, heights0] = await Promise.all([

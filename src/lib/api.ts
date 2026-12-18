@@ -6,6 +6,14 @@ export async function fetchRoutes(p: RequestParams): Promise<Route[]> {
   if (!j.routes.length && j.error) throw new Error(j.error);
   return j.routes;
 }
+export async function fetchDetails(p: { sport: string; avoidBusy: boolean; surface: string; routes: Route[] }): Promise<{ scores: Route['scores']; ascent: number; ele: number[] | null }[]> {
+  const r = await fetch('/api/details', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+    sport: p.sport, avoidBusy: p.avoidBusy, surface: p.surface,
+    routes: p.routes.map((x) => ({ coords: x.coords, distance: x.distance, turns: x.scores.turnsPerKm * (x.distance / 1000) })),
+  }) });
+  if (!r.ok) return [];
+  return ((await r.json()) as { details: any[] }).details;
+}
 export async function geocode(q: string, near?: [number, number], final = false) {
   const r = await fetch(`/api/geocode?q=${encodeURIComponent(q)}${near ? `&lon=${near[0]}&lat=${near[1]}` : ''}${final ? '&final=1' : ''}`);
   return ((await r.json()) as { hits: { name: string; lon: number; lat: number }[] }).hits;

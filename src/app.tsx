@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { MapView } from './map/MapView';
-import { fetchIntervalsSpeeds, fetchRoutes, geocode } from './lib/api';
+import { fetchIntervalsSpeeds, fetchRoutes, fetchDetails, geocode } from './lib/api';
 import { shareGpx } from './lib/gpx';
 import { tr, type Key } from './lib/i18n';
 import { fmtDuration, kmFor, minutesFor } from './lib/pace';
@@ -103,9 +103,13 @@ export function App() {
     const nextRound = opts.more ? round + 1 : 0;
     const exclude = opts.more ? seen : [];
     try {
-            const r = await fetchRoutes({ sport, mode, start: from, end, distanceKm: km, avoidBusy, surface, round: nextRound, exclude });
+            const r = await fetchRoutes({ sport, mode, start: from, end, distanceKm: km, avoidBusy, surface, round: nextRound, exclude, fast: true });
       setRoutes(r); setSel(0); setRound(nextRound); setSeen(exclude.concat(r.map((x) => x.id)));
       if (r.length) setOpen(false);
+      if (r.length) fetchDetails({ sport, avoidBusy, surface, routes: r }).then((d) => {
+        if (!d.length) return;
+        setRoutes((cur) => cur.map((x) => { const i = r.findIndex((y) => y.id === x.id); const e = d[i]; return e && i >= 0 ? { ...x, scores: e.scores, ascent: e.ascent, coords: e.ele ? x.coords.map((c, k) => [c[0], c[1], e.ele![k]]) : x.coords } : x; }));
+      }).catch(() => {});
     } catch (e) { setErr(`${t('error')}: ${(e as Error).message}`); } finally { setBusy(false); }
   }
   const current = routes[sel];
