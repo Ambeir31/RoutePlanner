@@ -68,7 +68,7 @@ svg{width:18px;height:18px}
 .rc b{color:var(--txt);font-weight:600}
 .rc.on{border-color:var(--accent);color:var(--accent)}
 .actions{display:grid;grid-template-columns:1fr minmax(0,2fr) 1fr;gap:8px;align-items:center}
-.actions .pair{display:flex;gap:6px;justify-self:end}
+.actions .ib.end{justify-self:end}
 .modal{position:fixed;inset:0;z-index:9;background:var(--bg);padding:calc(var(--sat) + 12px) 16px 24px;overflow:auto;font-size:14px}
 .modal input[type=text],.modal input[type=password],.modal input[type=number]{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:9px;width:100%;font-size:16px}
 .sw{width:28px;height:28px;border-radius:50%;border:2px solid transparent;flex:none}.sw.on{border-color:#fff}
