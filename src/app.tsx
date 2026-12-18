@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { MapView } from './map/MapView';
 import { fetchIntervalsSpeeds, fetchRoutes, fetchDetails, geocode } from './lib/api';
-import { shareGpx } from './lib/gpx';
+import { shareGpx, downloadGpx } from './lib/gpx';
 import { tr, type Key } from './lib/i18n';
 import { fmtDuration, kmFor, minutesFor } from './lib/pace';
 import { ACCENTS, deleteRoute, listRoutes, loadPrefs, loadSettings, saveRoute, savePrefs, saveSettings, type SavedRoute, type Settings } from './lib/storage';
@@ -191,7 +191,10 @@ export function App() {
       <div class="actions">
         {routes.length > 0 ? <Ic n="refresh" cls="alt" tip={t('more')} onClick={() => !busy && run({ more: true })} /> : <span />}
         <button class="go" disabled={busy} onClick={() => run()}>{busy ? '…' : t('generate')}</button>
-        {routes.length > 0 ? <Ic n="garmin" cls="alt end" tip={t('garmin')} onClick={() => shareGpx(current, name())} /> : <span />}
+        {routes.length > 0 ? <div class="pair">
+          <Ic n="download" cls="alt" tip={t('download')} onClick={() => downloadGpx(current, name())} />
+          <Ic n="garmin" cls="alt" tip={t('garmin')} onClick={() => shareGpx(current, name())} />
+        </div> : <span />}
       </div>
     </div>
 
