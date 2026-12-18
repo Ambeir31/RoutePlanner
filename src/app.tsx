@@ -144,6 +144,8 @@ export function App() {
   </>);
 }
 
+declare const __BUILD__: string;
+
 function SettingsPanel({ st, setSt, t, close }: { st: Settings; setSt: (s: Settings) => void; t: (k: Key) => string; close: () => void }) {
   const [msg, setMsg] = useState('');
   return <div class="modal">
@@ -159,5 +161,6 @@ function SettingsPanel({ st, setSt, t, close }: { st: Settings; setSt: (s: Setti
     <button class="go alt" onClick={async () => {
       try { const sp = await fetchIntervalsSpeeds(st.intervalsId, st.intervalsKey); setSt({ ...st, speed: { ...st.speed, ...sp } }); setMsg('✓'); } catch (e) { setMsg(String(e)); }
     }}>{t('fetchIntervals')}</button> {msg}
+    <p style="color:var(--dim);font-size:12px;margin-top:28px">Build {__BUILD__}</p>
   </div>;
 }

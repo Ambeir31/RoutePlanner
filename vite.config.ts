@@ -3,6 +3,7 @@ import preact from '@preact/preset-vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  define: { __BUILD__: JSON.stringify((process.env.WORKERS_CI_COMMIT_SHA || 'lokaal').slice(0, 7)) },
   plugins: [
     preact(),
     VitePWA({
