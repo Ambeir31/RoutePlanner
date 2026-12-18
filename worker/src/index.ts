@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { penalty, scoreEdges } from './score';
 import { selfOverlap, triangle } from './loop';
 import { costing, getError, pool, resetError, vattributes, vheights, vroute, type LL, type VPath } from './valhalla';
@@ -12,6 +12,10 @@ const ov = (a: Set<string>, b: Set<string>) => { let h = 0; a.forEach((k) => b.h
 const hash = (p: VPath) => `${p.coords.length}:${Math.round(p.distance)}:${cellKey(p.coords[Math.floor(p.coords.length / 2)])}`;
 
 app.post('/api/routes', async (c) => {
+  try { return await generate(c); } catch (e) { return c.json({ routes: [], error: `Serverfout: ${(e as Error).message}` }); }
+});
+
+async function generate(c: Context) {
   const q = await c.req.json<any>();
   if (!['run', 'walk', 'road', 'gravel'].includes(q.sport)) return c.json({ error: 'sport' }, 400);
   resetError();
@@ -33,13 +37,11 @@ app.post('/api/routes', async (c) => {
     const mean = okR.length ? okR.reduce((a, b) => a + b, 0) / okR.length : 1;
     const rs = ratios.map((x) => r0 * (x ?? mean));
     // 2) same directions with their own correction + three in-between directions with the mean correction.
-    const rr = (i: number) => rs[i % 3];
-    const specs = [0, 1, 2].map((i) => ({ b: bs[i], r: rr(i) })).concat([0, 1, 2].map((i) => ({ b: bs[i] + 60, r: r0 * mean })));
-    const finals = await pool(specs.map((x) => route(triangle(q.start, x.r, x.b))), 6);
-    // 3) re-correct those that are still more than 6% off.
-    const fix = await pool(finals.map((p, i) => (p && Math.abs(p.distance - dist) / dist > 0.06
+    const specs = [0, 1, 2].map((i) => ({ b: bs[i], r: rs[i] }));
+    const finals = await pool(specs.map((x) => route(triangle(q.start, x.r, x.b))), 3);
+    const fix = await pool(finals.map((p, i) => (p && Math.abs(p.distance - dist) / dist > 0.04
       ? route(triangle(q.start, specs[i].r * (dist / p.distance), specs[i].b))
-      : async () => p)), 6);
+      : async () => p)), 3);
     found = fix.concat(finals);
   } else {
     const [a, b] = [q.start as LL, q.end as LL];
@@ -55,7 +57,7 @@ app.post('/api/routes', async (c) => {
     .filter((x) => !seen.has(x.h))
     .sort((a, b) => a.pre - b.pre);
   const diverse: typeof base = [];
-  for (const x of base) { if (diverse.every((y) => ov(x.cells, y.cells) < 0.6)) diverse.push(x); if (diverse.length === 4) break; }
+  for (const x of base) { if (diverse.every((y) => ov(x.cells, y.cells) < 0.6)) diverse.push(x); if (diverse.length === 3) break; }
 
   // Real surface / road-class data for the best few candidates, then pick the final set.
   const [attrs, heights0] = await Promise.all([
@@ -72,7 +74,7 @@ app.post('/api/routes', async (c) => {
     distance: x.p.distance, ascent: heights[i]?.ascent ?? 0, scores: x.s,
   }));
   return c.json({ routes, error: routes.length ? undefined : getError() || 'Geen geschikte route gevonden' });
-});
+}
 
 // Open /api/health in the browser to test the free OpenStreetMap services.
 app.get('/api/health', async (c) => {

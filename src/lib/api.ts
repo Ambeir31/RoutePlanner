@@ -1,7 +1,7 @@
 import type { RequestParams, Route } from './types';
 export async function fetchRoutes(p: RequestParams): Promise<Route[]> {
   const r = await fetch('/api/routes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) });
-  if (!r.ok) throw new Error(`Server ${r.status}`);
+  if (!r.ok) throw new Error(`Server ${r.status} ${(await r.text().catch(() => '')).slice(0, 80)}`);
   const j = (await r.json()) as { routes: Route[]; error?: string };
   if (!j.routes.length && j.error) throw new Error(j.error);
   return j.routes;
