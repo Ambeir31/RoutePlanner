@@ -9,5 +9,30 @@
 <link rel="apple-touch-icon" href="/icons/icon.svg" />
 <title>RoutePlanner</title>
 </head>
-<body><div id="app"></div><script type="module" src="/src/main.tsx"></script></body>
+<body><div id="app"></div>
+<script>
+// Safety net: if the app crashes or never starts, show why and offer a reset instead of a black screen.
+(function () {
+  function reset() {
+    var done = function () { location.reload(); };
+    var jobs = [];
+    if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
+    if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.map(function (x) { return caches.delete(x); })); }));
+    Promise.all(jobs).then(done, done);
+  }
+  function show(msg) {
+    if (document.getElementById('crash')) return;
+    var d = document.createElement('div'); d.id = 'crash';
+    d.style.cssText = 'position:fixed;inset:0;z-index:99;background:#0a0a0c;color:#f4f4f6;padding:60px 20px;font:14px -apple-system,system-ui,sans-serif;overflow:auto';
+    d.innerHTML = '<p style="font-size:16px;font-weight:600">De app kon niet starten</p><p style="color:#ff8a8a;word-break:break-word"></p><button style="margin-top:12px;padding:12px 18px;border:0;border-radius:12px;background:#34E58A;font-weight:700">Herstel en herlaad</button>';
+    d.querySelector('p+p').textContent = String(msg);
+    d.querySelector('button').onclick = reset;
+    document.body.appendChild(d);
+  }
+  window.addEventListener('error', function (e) { show((e.message || 'Fout') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
+  window.addEventListener('unhandledrejection', function (e) { show('Fout: ' + (e.reason && e.reason.message || e.reason)); });
+  setTimeout(function () { if (!document.querySelector('.sheet')) show('Na 6 seconden is er nog niets getoond.'); }, 6000);
+})();
+</script>
+<script type="module" src="/src/main.tsx"></script></body>
 </html>

@@ -56,7 +56,7 @@ export function App() {
   useEffect(() => { locate(false); }, []);
   useEffect(() => { // lift the panel above the on-screen keyboard so what you type stays visible
     const vv = window.visualViewport; if (!vv) return;
-    const f = () => setKb(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    const f = () => { const d = Math.round(window.innerHeight - vv.height - vv.offsetTop); setKb(d > 120 ? d : 0); }; // browser toolbars are smaller than a keyboard
     vv.addEventListener('resize', f); vv.addEventListener('scroll', f); f();
     return () => { vv.removeEventListener('resize', f); vv.removeEventListener('scroll', f); };
   }, []);
