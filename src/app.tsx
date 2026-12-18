@@ -185,7 +185,7 @@ export function App() {
         : <div class="mini">{routes.map((r, i) => <button class={'rc' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}>{r.label} <b>{(r.distance / 1000).toFixed(1)}</b> km</button>)}</div>)}
 
       <div class="actions">
-        <span />
+        {routes.length > 0 ? <Ic n="refresh" cls="alt" tip={t('more')} onClick={() => !busy && run({ more: true })} /> : <span />}
         <button class="go" disabled={busy} onClick={() => run()}>{busy ? '…' : t('generate')}</button>
         {routes.length > 0 ? <Ic n="garmin" cls="alt end" tip={t('garmin')} onClick={() => shareGpx(current, name())} /> : <span />}
       </div>
