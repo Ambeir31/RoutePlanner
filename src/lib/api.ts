@@ -1,8 +1,10 @@
 import type { RequestParams, Route } from './types';
 export async function fetchRoutes(p: RequestParams): Promise<Route[]> {
   const r = await fetch('/api/routes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) });
-  if (!r.ok) throw new Error(String(r.status));
-  return ((await r.json()) as { routes: Route[] }).routes;
+  if (!r.ok) throw new Error(`Server ${r.status}`);
+  const j = (await r.json()) as { routes: Route[]; error?: string };
+  if (!j.routes.length && j.error) throw new Error(j.error);
+  return j.routes;
 }
 export async function geocode(q: string) {
   const r = await fetch(`/api/geocode?q=${encodeURIComponent(q)}`);

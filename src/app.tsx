@@ -63,7 +63,7 @@ export function App() {
       const r = await fetchRoutes({ sport, mode, start, end, distanceKm, avoidBusy, surface, round: opts.surprise ? Math.floor(Math.random() * 1000) : nextRound, exclude, surprise: opts.surprise });
       if (!r.length) setErr(t('error'));
       setRoutes(r); setSel(0); setRound(nextRound); setSeen(exclude.concat(r.map((x) => x.id)));
-    } catch { setErr(t('error')); } finally { setBusy(false); }
+    } catch (e) { setErr(`${t('error')}: ${(e as Error).message}`); } finally { setBusy(false); }
   }
   const current = routes[sel];
   const name = () => `${t(sport)} ${(current.distance / 1000).toFixed(1)} km`;
