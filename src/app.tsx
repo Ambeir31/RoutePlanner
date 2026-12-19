@@ -45,7 +45,7 @@ export function App() {
   const [fly, setFly] = useState<LL | null>(null);
   const [level, setLevel] = useState(2); // 2 = everything, 1 = compact, 0 = only the buttons
   const open = level === 2;
-  const drag = useRef(0), last = useRef(2);
+  const drag = useRef<{ y: number; t: number } | null>(null), last = useRef(2);
   const [sheetH, setSheetH] = useState(300);
   const [kb, setKb] = useState(0);
   const [panel, setPanel] = useState<'' | 'settings' | 'history'>('');
@@ -161,11 +161,27 @@ export function App() {
 
     <div class="glass sheet" ref={sheet} style={kb ? `bottom:${kb + 8}px;max-height:${Math.max(160, window.innerHeight - kb - 90)}px` : ''}>
       <div class="handle" role="button" aria-label={t(level ? 'collapse' : 'expand')}
-        onPointerDown={(e) => { drag.current = e.clientY; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
+        onPointerDown={(e) => { drag.current = { y: e.clientY, t: Date.now() }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); if (sheet.current) sheet.current.style.transition = 'none'; }}
+        onPointerMove={(e) => {
+          const el = sheet.current; if (!el || !drag.current) return;
+          const dy = e.clientY - drag.current.y;
+          const max = Math.max(0, el.offsetHeight - 74);
+          const ty = level > 0 ? Math.min(max, Math.max(0, dy)) : Math.max(-60, Math.min(0, dy * 0.6));
+          el.style.transform = `translateY(${ty}px)`;
+        }}
         onPointerUp={(e) => {
-          const dy = e.clientY - drag.current;
-          if (dy > 12 || (Math.abs(dy) <= 12 && level > 0)) { if (level) { last.current = level; setLevel(0); } }
-          else setLevel(last.current);
+          const el = sheet.current, d = drag.current; drag.current = null; if (!el || !d) return;
+          const dy = e.clientY - d.y, fast = Math.abs(dy) / Math.max(1, Date.now() - d.t) > 0.5, tap = Math.abs(dy) < 6;
+          const max = Math.max(0, el.offsetHeight - 74);
+          el.style.transition = 'transform .18s ease-out';
+          if (level > 0 && (tap || dy > 40 || (fast && dy > 0))) {
+            el.style.transform = `translateY(${max}px)`;
+            window.setTimeout(() => { el.style.transition = 'none'; el.style.transform = ''; last.current = level; setLevel(0); window.setTimeout(() => { el.style.transition = ''; }, 30); }, 180);
+          } else if (level === 0 && (tap || dy < -24 || (fast && dy < 0))) {
+            el.style.transition = 'none'; el.style.transform = ''; setLevel(last.current);
+            el.classList.remove('rise'); void el.offsetWidth; el.classList.add('rise');
+            window.setTimeout(() => { el.style.transition = ''; }, 30);
+          } else el.style.transform = '';
         }}><i /></div>
 
       {open ? <>
