@@ -1,7 +1,7 @@
 :root{--bg:#0a0a0c;--glass:rgba(30,30,36,.74);--line:rgba(255,255,255,.1);--raise:rgba(255,255,255,.07);--r-out:20px;--pad:12px;--r-in:calc(var(--r-out) - var(--pad));--txt:#f4f4f6;--dim:#8b8b97;--accent:#34E58A;--sat:env(safe-area-inset-top);--sab:env(safe-area-inset-bottom)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);font:13px/1.35 -apple-system,system-ui,sans-serif;overscroll-behavior:none;font-variant-numeric:tabular-nums}
-#app,.map{position:fixed;inset:0;height:100dvh;width:100%}
+#app,.map,.maplibregl-map.map{position:fixed;inset:0;height:auto;width:auto}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
 h2{font-size:18px;font-weight:600;letter-spacing:.02em;margin:10px 0}
 svg{width:18px;height:18px}

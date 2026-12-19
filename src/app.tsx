@@ -215,6 +215,6 @@ function SettingsPanel({ st, setSt, t, close }: { st: Settings; setSt: (s: Setti
     <button class="go alt" onClick={async () => {
       try { const sp = await fetchIntervalsSpeeds(st.intervalsId, st.intervalsKey); setSt({ ...st, speed: { ...st.speed, ...sp } }); setMsg('✓'); } catch (e) { setMsg(String(e)); }
     }}>{t('fetchIntervals')}</button> {msg}
-    <p style="color:var(--dim);font-size:12px;margin-top:28px">Build {__BUILD__}</p>
+    <p style="color:var(--dim);font-size:12px;margin-top:28px">Build {__BUILD__}<br />Kaart © OpenStreetMap-bijdragers © CARTO · Routes: Valhalla · Zoeken: Photon/Nominatim</p>
   </div>;
 }

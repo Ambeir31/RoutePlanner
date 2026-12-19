@@ -26,9 +26,11 @@ export function MapView(p: Props) {
   const cb = useRef(p); cb.current = p;
 
   useEffect(() => {
-    const m = new maplibregl.Map({ container: box.current!, style: STYLE_URL, center: DEFAULT_CENTER, zoom: 12, attributionControl: { compact: true } });
+    const m = new maplibregl.Map({ container: box.current!, style: STYLE_URL, center: DEFAULT_CENTER, zoom: 12, attributionControl: false });
     map.current = m;
-    return () => m.remove();
+    const ro = new ResizeObserver(() => m.resize());
+    ro.observe(box.current!);
+    return () => { ro.disconnect(); m.remove(); };
   }, []);
 
   useEffect(() => {
