@@ -144,6 +144,20 @@ app.get('/api/geocode', async (c) => {
   return c.json({ hits: hits ?? [] });
 });
 
+app.get('/api/reverse', async (c) => {
+  const lat = c.req.query('lat'), lon = c.req.query('lon');
+  if (!lat || !lon) return c.json({ name: '' });
+  for (let attempt = 0; attempt < 2; attempt++) try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&addressdetails=1&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`, { headers: { 'user-agent': 'RoutePlanner/1.0 (personal route app)', 'accept-language': c.req.query('lang') ?? 'nl' } });
+    if (!r.ok) continue;
+    const a = ((await r.json()) as { address?: Record<string, string> }).address ?? {};
+    const place = a.suburb ?? a.village ?? a.town ?? a.city ?? a.municipality ?? '';
+    const name = [a.road ?? a.pedestrian ?? a.footway ?? a.path, place].filter(Boolean).join(', ');
+    return c.json({ name });
+  } catch { /* try once more */ }
+  return c.json({ name: '' });
+});
+
 app.get('/api/intervals/sport-settings', async (c) => {
   const id = c.req.header('x-athlete-id'), key = c.req.header('x-api-key');
   if (!id || !key) return c.json({ error: 'missing credentials' }, 400);

@@ -59,10 +59,22 @@ export function costing(sport: Sport, avoidBusy: boolean, surface: string) {
 export type Costing = ReturnType<typeof costing>;
 
 interface RouteResp { trip: { summary: { length: number }; legs: { shape: string; maneuvers: { type: number }[] }[] } }
+/** Backup: public OSRM server (routes only, no surface data) when Valhalla is down or overloaded. */
+async function osrmRoute(points: LL[], c: Costing): Promise<VPath | null> {
+  try {
+    const prof = c.costing === 'bicycle' ? 'routed-bike' : 'routed-foot';
+    const r = await fetch(`https://routing.openstreetmap.de/${prof}/route/v1/driving/${points.map((p) => p.join(',')).join(';')}?overview=full&geometries=polyline6&steps=false`, { headers: { 'user-agent': HEAD['user-agent'] } });
+    if (!r.ok) return null;
+    const d = (await r.json()) as { routes?: { geometry: string; distance: number }[] };
+    const x = d.routes?.[0]; if (!x) return null;
+    return { coords: decode(x.geometry), distance: x.distance, turns: 0 };
+  } catch { return null; }
+}
+
 export async function vroute(points: LL[], c: Costing): Promise<VPath | null> {
   const locations = points.map((p, i) => ({ lon: p[0], lat: p[1], type: i === 0 || i === points.length - 1 ? 'break' : 'through' }));
   const d = await post<RouteResp>('/route', { locations, ...c, directions_options: { units: 'kilometers' } });
-  if (!d?.trip) return null;
+  if (!d?.trip) return osrmRoute(points, c);
   const coords = d.trip.legs.flatMap((l) => decode(l.shape));
   const turns = d.trip.legs.reduce((n, l) => n + l.maneuvers.filter((m) => m.type >= 9 && m.type <= 16).length, 0);
   return { coords, distance: d.trip.summary.length * 1000, turns };

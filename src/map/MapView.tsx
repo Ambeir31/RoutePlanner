@@ -3,7 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { useEffect, useRef } from 'preact/hooks';
 import type { Route } from '../lib/types';
-import { DEFAULT_CENTER, STYLE_URL } from './style';
+import { DEFAULT_CENTER, STYLES } from './style';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -12,6 +12,7 @@ interface Props {
   start?: [number, number]; end?: [number, number];
   bottomPad: number;
   flyTo?: [number, number] | null;
+  mapStyle?: 'dark' | 'light'; cursor?: [number, number] | null;
 }
 const marker = (cls: string, color: string, txt: string) => {
   const el = document.createElement('div');
@@ -28,7 +29,7 @@ export function MapView(p: Props) {
   const animatedId = useRef('');
 
   useEffect(() => {
-    const m = new maplibregl.Map({ container: box.current!, style: STYLE_URL, center: DEFAULT_CENTER, zoom: 12, attributionControl: false });
+    const m = new maplibregl.Map({ container: box.current!, style: STYLES[cb.current.mapStyle ?? 'dark'], center: DEFAULT_CENTER, zoom: 12, attributionControl: false });
     map.current = m;
     const ro = new ResizeObserver(() => m.resize());
     ro.observe(box.current!);
@@ -51,6 +52,20 @@ export function MapView(p: Props) {
         if (on) m.moveLayer(id);
       });
       for (let i = p.routes.length; i < 3; i++) if (m.getLayer(`route-${i}`)) { m.removeLayer(`route-${i}`); m.removeSource(`route-${i}`); }
+      // direction arrows along the selected route
+      const cur = p.routes[p.selected];
+      if (!m.hasImage('dir-arrow')) {
+        const c = document.createElement('canvas'); c.width = c.height = 40; const g = c.getContext('2d')!;
+        g.lineWidth = 7; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.moveTo(11, 8); g.lineTo(26, 20); g.lineTo(11, 32); g.stroke();
+        g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke();
+        m.addImage('dir-arrow', g.getImageData(0, 0, 40, 40));
+      }
+      const dir = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: cur ? cur.coords.map((c) => [c[0], c[1]]) : [] } } as any;
+      const ds = m.getSource('route-dir') as maplibregl.GeoJSONSource | undefined;
+      if (ds) ds.setData(dir);
+      else { m.addSource('route-dir', { type: 'geojson', data: dir }); m.addLayer({ id: 'route-dir', type: 'symbol', source: 'route-dir', layout: { 'symbol-placement': 'line', 'symbol-spacing': 90, 'icon-image': 'dir-arrow', 'icon-size': 0.55, 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-opacity': 0 } }); }
+      if (cur) m.setPaintProperty('route-dir', 'icon-opacity', (anim.current && anim.current.layer === `route-${p.selected}`) || (animatedId.current !== cur.id + ':' + p.selected && !reduce) ? 0 : 0.95);
+      m.moveLayer('route-dir');
       const sel = p.routes[p.selected];
       if (sel && (m as any)._fitKey !== `${sel.id}|${Math.round(p.bottomPad / 40)}`) {
         (m as any)._fitKey = `${sel.id}|${Math.round(p.bottomPad / 40)}`;
@@ -92,6 +107,7 @@ export function MapView(p: Props) {
         if (k < 1) anim.current!.raf = requestAnimationFrame(step);
         else {
           if (m.getLayer(layer)) m.setPaintProperty(layer, 'line-opacity', 1);
+          if (m.getLayer('route-dir')) m.setPaintProperty('route-dir', 'icon-opacity', 0.95);
           if (m.getLayer('anim-line')) m.removeLayer('anim-line');
           if (m.getSource('anim-line')) m.removeSource('anim-line');
           anim.current = null;
@@ -109,6 +125,17 @@ export function MapView(p: Props) {
     if (p.start) mk.current.push(new maplibregl.Marker({ element: marker('start', p.accent, 'Start') }).setLngLat(p.start).addTo(m));
     if (p.end) mk.current.push(new maplibregl.Marker({ element: marker('finish', '#ffffff', 'Finish') }).setLngLat(p.end).addTo(m));
   }, [p.start, p.end, p.accent]);
+
+  const cur = useRef<maplibregl.Marker | null>(null);
+  useEffect(() => {
+    const m = map.current!;
+    if (!p.cursor) { cur.current?.remove(); cur.current = null; return; }
+    if (!cur.current) {
+      const el = document.createElement('div');
+      el.style.cssText = 'width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid var(--accent);box-shadow:0 0 0 4px rgba(255,255,255,.25)';
+      cur.current = new maplibregl.Marker({ element: el }).setLngLat(p.cursor).addTo(m);
+    } else cur.current.setLngLat(p.cursor);
+  }, [p.cursor]);
 
   useEffect(() => { if (p.flyTo) map.current?.flyTo({ center: p.flyTo, zoom: 14 }); }, [p.flyTo]);
   return <div ref={box} class="map" />;

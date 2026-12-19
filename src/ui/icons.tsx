@@ -5,7 +5,7 @@ import gravel from '@phosphor-icons/core/assets/regular/mountains.svg?raw';
 import loop from '@phosphor-icons/core/assets/regular/repeat.svg?raw';
 import ab from '@phosphor-icons/core/assets/regular/arrow-right.svg?raw';
 import locate from '@phosphor-icons/core/assets/regular/crosshair-simple.svg?raw';
-import saved from '@phosphor-icons/core/assets/regular/bookmark-simple.svg?raw';
+import saved from '@phosphor-icons/core/assets/regular/clock-counter-clockwise.svg?raw';
 import settings from '@phosphor-icons/core/assets/regular/sliders-horizontal.svg?raw';
 import refresh from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
 import save from '@phosphor-icons/core/assets/regular/heart.svg?raw';

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { MapView } from './map/MapView';
-import { fetchIntervalsSpeeds, fetchRoutes, fetchDetails, geocode } from './lib/api';
+import { HeatMap } from './map/HeatMap';
+import { fetchIntervalsSpeeds, fetchRoutes, fetchDetails, geocode, reverseName } from './lib/api';
+import { haversine } from './lib/geo';
 import { downloadGpx } from './lib/gpx';
 import { tr, type Key } from './lib/i18n';
 import { fmtDuration, kmFor, minutesFor } from './lib/pace';
@@ -53,14 +55,16 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [fly, setFly] = useState<LL | null>(null);
-  const [level, setLevel] = useState(2); // 2 = everything, 1 = compact, 0 = only the buttons
-  const open = level === 2;
+  const [level, setLevel] = useState(1); // 1 = open, 0 = folded away (only route chips + buttons)
   const fold = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ y: number; t: number } | null>(null), last = useRef(2);
+  const drag = useRef<{ y: number; t: number } | null>(null), last = useRef(1);
   const [sheetH, setSheetH] = useState(300);
   const [kb, setKb] = useState(0);
   const [panel, setPanel] = useState<'' | 'settings' | 'history'>('');
   const [saved, setSaved] = useState<SavedRoute[]>([]);
+  const [tab, setTab] = useState<'list' | 'heat'>('list');
+  const [startName, setStartName] = useState('');
+  const [cursor, setCursor] = useState<LL | null>(null);
   const sheet = useRef<HTMLDivElement>(null);
 
   const start = manualStart ?? gps;
@@ -91,6 +95,15 @@ export function App() {
     }, 350);
     return () => { clearTimeout(h); ctl.abort(); };
   }, [qs, qe, active]);
+  // readable name for the start point (instead of the words "My location")
+  const nameFor = useRef<LL | null>(null);
+  useEffect(() => {
+    const p = manualStart ?? gps; if (!p) return;
+    if (manualStart) { setStartName(''); return; }
+    if (nameFor.current && haversine(nameFor.current, p) < 150) return;
+    nameFor.current = p;
+    reverseName(p, st.lang).then((n) => { if (n) setStartName(n); });
+  }, [gps, manualStart, st.lang]);
   // tap outside the search box closes the suggestions
   useEffect(() => {
     const f = (e: PointerEvent) => { if (!(e.target as HTMLElement).closest?.('.search')) { setHits([]); setNoHits(false); setActive(null); } };
@@ -129,8 +142,7 @@ export function App() {
     try {
             const r = await fetchRoutes({ sport, mode, start: from, end, distanceKm: km, avoidBusy, surface, round: nextRound, exclude, fast: true });
       setRoutes(r); setSel(0); setRound(nextRound); setSeen(exclude.concat(r.map((x) => x.id)));
-      if (r.length) setLevel((l) => (l === 0 ? 0 : 1));
-      if (r.length) { setDetailsBusy(true); fetchDetails({ sport, avoidBusy, surface, routes: r }).then((d) => {
+            if (r.length) { setDetailsBusy(true); fetchDetails({ sport, avoidBusy, surface, routes: r }).then((d) => {
         if (!d.length) return;
         setRoutes((cur) => cur.map((x) => { const i = r.findIndex((y) => y.id === x.id); const e = d[i]; return e && i >= 0 ? { ...x, scores: e.scores, ascent: e.ascent, coords: e.ele ? x.coords.map((c, k) => [c[0], c[1], e.ele![k]]) : x.coords } : x; }));
       }).catch(() => {}).finally(() => setDetailsBusy(false)); }
@@ -162,16 +174,17 @@ export function App() {
   ) : null;
 
   return (<>
-    <MapView routes={routes} selected={sel} accent={st.accent} start={start} end={mode === 'ab' ? end : undefined} flyTo={fly} bottomPad={sheetH} />
+    <MapView key={st.map} mapStyle={st.map} cursor={cursor} routes={routes} selected={sel} accent={st.accent} start={start} end={mode === 'ab' ? end : undefined} flyTo={fly} bottomPad={sheetH} />
 
     <div class="top">
       <div class="glass search">
-        {field('start', qs, setQs, t('myLocation'), !!manualStart, () => { setManualStart(undefined); setQs(''); })}
+        {field('start', qs, setQs, startName || t('myLocation'), !!manualStart, () => { setManualStart(undefined); setQs(''); })}
         {mode === 'ab' && field('end', qe, setQe, t('destination'), !!end, () => { setEnd(undefined); setQe(''); })}
         {(hits.length > 0 || (noHits && !searching && active)) && <div class="hits">{hits.length ? hits.map((h, i) => <button style={`animation-delay:${i * 40}ms`} onClick={() => pick(h)}><span class="pin">{icons.locate}</span>{h.name}</button>) : <div class="none">{t('noResults')}</div>}</div>}
       </div>
       <div class="side">
         <Ic n="settings" cls="glass" tip={t('settings')} onClick={() => setPanel('settings')} />
+        <Ic n="saved" cls="glass" tip={t('history')} onClick={async () => { setSaved(await listRoutes()); setPanel('history'); }} />
         <Ic n="locate" cls="glass" tip={t('locate')} onClick={() => locate(true)} />
       </div>
     </div>
@@ -203,43 +216,50 @@ export function App() {
         }}><i /></div>
 
       <div class={'fold' + (level === 0 ? ' shut' : '')} ref={fold}>
-        {(level === 0 ? last.current : level) === 2 ? <>
-          <div class="seg">{SPORTS.map((s) => <Ic n={s} on={sport === s} tip={t(s)} onClick={() => setSport(s)} />)}</div>
-          <div class="row2">
-            <div class="seg">
-              <Ic n="loop" on={mode === 'loop'} tip={t('loop')} onClick={() => setMode('loop')} />
-              <Ic n="ab" on={mode === 'ab'} tip={t('ab')} onClick={() => setMode('ab')} />
-            </div>
-            {amountBox ?? <div class="est" style="flex:1;align-self:center">{end ? '' : t('endHint')}</div>}
+        <div class="seg">{SPORTS.map((s) => <Ic n={s} on={sport === s} tip={t(s)} onClick={() => setSport(s)} />)}</div>
+        <div class="row2">
+          <div class="seg">
+            <Ic n="loop" on={mode === 'loop'} tip={t('loop')} onClick={() => setMode('loop')} />
+            <Ic n="ab" on={mode === 'ab'} tip={t('ab')} onClick={() => setMode('ab')} />
           </div>
-        </> : (amountBox && <div class="row2">{amountBox}</div>)}
+          {amountBox ?? <div class="est" style="flex:1;align-self:center">{end ? '' : t('endHint')}</div>}
+        </div>
         <div class="toggles">
           <Toggle on={avoidBusy} text={t('avoidBusy')} onClick={() => setAvoidBusy(!avoidBusy)} />
           <Toggle on={paved} text={t('paved')} onClick={() => setPaved(!paved)} />
           <Toggle on={unpaved} text={t('unpaved')} onClick={() => setUnpaved(!unpaved)} />
         </div>
+        {current && <Elevation route={current} busy={detailsBusy} t={t_} onCursor={setCursor} />}
       </div>
 
       {err && <div class="err" key={err}>{err}</div>}
 
       {busy && routes.length === 0 && <div class="mini">{[0, 1, 2].map((i) => <div class="rc skel" style={`animation-delay:${i * 120}ms`}><span>&nbsp;</span><small>&nbsp;</small></div>)}</div>}
-      {routes.length > 0 && (open
-        ? <div class={'cards' + (busy ? ' busy' : '')}>{routes.map((r, i) => (
-          <button class={'card' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}>
-            <b>{(r.distance / 1000).toFixed(1)}<em>km</em></b>
-            <small>{fmtDuration(minutesFor(r.distance / 1000, speed))} · ↑{Math.round(r.ascent)} m</small>
-            <small>{t('pavedPct')} {Math.round(r.scores.paved * 100)}% · {t('quiet')} {Math.round(r.scores.quiet * 100)}%</small>
-            <small>{t('green')} {Math.round(r.scores.green * 100)}% · {t('turns')} {r.scores.turnsPerKm.toFixed(1)}</small>
-          </button>))}</div>
-        : <div class={'mini' + (busy ? ' busy' : '')}>{routes.map((r, i) => <button class={'rc' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}><span>{r.label} <b>{(r.distance / 1000).toFixed(1)}</b> km</span><small>{fmtDuration(minutesFor(r.distance / 1000, speed))}{r.ascent > 0 ? ` · ↑${Math.round(r.ascent)} m` : detailsBusy ? <> · <i class="sh" /></> : ''}</small></button>)}</div>)}
+      {routes.length > 0 && <div class={'mini' + (busy ? ' busy' : '')}>{routes.map((r, i) => <button class={'rc' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}><span>{r.label} <b>{(r.distance / 1000).toFixed(1)}</b> km</span><small>{fmtDuration(minutesFor(r.distance / 1000, speed))}{r.ascent > 0 ? ` · ↑${Math.round(r.ascent)} m` : detailsBusy ? <> · <i class="sh" /></> : ''}</small></button>)}</div>}
 
       <div class="actions">
         {routes.length > 0 ? <Ic n="refresh" cls="alt" tip={t('more')} onClick={() => !busy && run({ more: true })} /> : <span />}
         <button class="go" disabled={busy} onClick={() => run()}>{busy ? <svg class="loader" viewBox="0 0 48 16" aria-label={t('loading')}><path d="M2 12 C10 12 10 4 18 4 S28 12 34 8 S42 4 46 4" /></svg> : t('generate')}</button>
-        {routes.length > 0 ? <Ic n="garmin" cls="alt end" tip={t('garmin')} onClick={() => downloadGpx(current, name())} /> : <span />}
+        {routes.length > 0 ? <Ic n="garmin" cls="alt end" tip={t('garmin')} onClick={() => { downloadGpx(current, name()); saveRoute({ id: `${current.id}-${Date.now()}`, name: name(), sport, savedAt: Date.now(), route: current }).then(() => say(t('sent'))).catch(() => {}); }} /> : <span />}
       </div>
     </div>
 
+    {panel === 'history' && <div class="modal">
+      <button class="ib" onClick={() => setPanel('')}>{icons.close}</button><h2>{t('history')}</h2>
+      <div class="tabs"><button class={tab === 'list' ? 'on' : ''} onClick={() => setTab('list')}>{t('historyList')}</button><button class={tab === 'heat' ? 'on' : ''} onClick={() => setTab('heat')}>{t('heatmap')}</button></div>
+      {tab === 'list' ? <>
+        {!saved.length && <p class="empty">{t('historyEmpty')}</p>}
+        {saved.map((s, i) => <div class="hrow" style={`animation-delay:${Math.min(i, 8) * 35}ms`}>
+          <button class="hmain" onClick={() => { setRoutes([s.route]); setSel(0); setSport(s.sport); setPanel(''); setLevel(0); }}>
+            <b>{s.name}</b><small>{new Date(s.savedAt).toLocaleDateString(st.lang)} · {(s.route.distance / 1000).toFixed(1)} km</small>
+          </button>
+          <button class="ib" aria-label="delete" onClick={async () => { await deleteRoute(s.id); setSaved(await listRoutes()); }}>{icons.trash}</button>
+        </div>)}
+      </> : saved.length ? <>
+        <p class="empty">{t('heatHint')}</p>
+        <HeatMap key={st.map} routes={saved.map((s) => s.route)} accent={st.accent} style={st.map} />
+      </> : <p class="empty">{t('heatEmpty')}</p>}
+    </div>}
     {panel === 'settings' && <SettingsPanel st={st} setSt={setSt} t={t_} close={() => setPanel('')} />}
   </>);
 }
@@ -250,6 +270,8 @@ function SettingsPanel({ st, setSt, t, close }: { st: Settings; setSt: (s: Setti
     <button class="ib" onClick={close}>{icons.close}</button><h2>{t('settings')}</h2>
     <p>{t('language')}</p>
     <Select value={st.lang} options={[{ v: 'nl', l: 'Nederlands' }, { v: 'en', l: 'English' }]} onChange={(v) => setSt({ ...st, lang: v as 'nl' | 'en' })} />
+    <p>{t('mapStyle')}</p>
+    <div class="tabs"><button class={st.map === 'dark' ? 'on' : ''} onClick={() => setSt({ ...st, map: 'dark' })}>{t('dark')}</button><button class={st.map === 'light' ? 'on' : ''} onClick={() => setSt({ ...st, map: 'light' })}>{t('light')}</button></div>
     <p>{t('color')}</p>
     <div class="row">{ACCENTS.map((c) => <button class={'sw' + (c === st.accent ? ' on' : '')} style={`background:${c}`} onClick={() => setSt({ ...st, accent: c })} />)}</div>
     <p>{t('pace')}</p>
@@ -270,5 +292,42 @@ function Select({ value, options, onChange }: { value: string; options: { v: str
   return <div class={'sel' + (o ? ' open' : '')}>
     <button class="sel-btn" onClick={() => setO(!o)} aria-expanded={o}><span>{cur.l}</span><i>{icons.down}</i></button>
     {o && <div class="sel-list">{options.map((x, i) => <button class={x.v === value ? 'on' : ''} style={`animation-delay:${i * 35}ms`} onClick={() => { onChange(x.v); setO(false); }}>{x.l}{x.v === value && <b>✓</b>}</button>)}</div>}
+  </div>;
+}
+
+/** Elevation profile of the selected route; drag a finger over it to see the spot on the map. */
+function Elevation({ route, busy, t, onCursor }: { route: Route; busy: boolean; t: (k: Key) => string; onCursor: (c: LL | null) => void }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const pts = route.coords, has = pts.length > 1 && pts[0][2] != null;
+  if (!has) return busy ? <div class="elev"><i class="sh wide" /></div> : null;
+  const ele = pts.map((c) => c[2] as number);
+  const dist = [0]; for (let i = 1; i < pts.length; i++) dist.push(dist[i - 1] + haversine(pts[i - 1] as number[], pts[i] as number[]));
+  const total = dist[dist.length - 1] || 1;
+  const lo = Math.min(...ele), hi = Math.max(...ele), span = Math.max(10, hi - lo);
+  let up = 0, down = 0; for (let i = 1; i < ele.length; i++) { const d = ele[i] - ele[i - 1]; if (Math.abs(d) < 0.3) continue; if (d > 0) up += d; else down -= d; }
+  const W = 300, H = 56;
+  const x = (i: number) => (dist[i] / total) * W, y = (e: number) => H - 4 - ((e - lo) / span) * (H - 12);
+  const step = Math.max(1, Math.floor(pts.length / 120));
+  const line = ele.map((e, i) => (i % step === 0 || i === ele.length - 1 ? `${x(i).toFixed(1)},${y(e).toFixed(1)}` : '')).filter(Boolean);
+  const move = (ev: PointerEvent) => {
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * total;
+    let i = dist.findIndex((d) => d >= f); if (i < 0) i = pts.length - 1;
+    setHover(i); onCursor([pts[i][0], pts[i][1]]);
+  };
+  const end = () => { setHover(null); onCursor(null); };
+  return <div class="elev">
+    <div class="elev-h"><span>{t('elevation')}</span><span>↑ {Math.round(up)} m · ↓ {Math.round(down)} m</span></div>
+    <div class="elev-c" onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); move(e as any); }} onPointerMove={(e) => hover != null && move(e as any)} onPointerUp={end} onPointerCancel={end}>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+        <defs><linearGradient id="eg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".45" /><stop offset="1" stop-color="var(--accent)" stop-opacity="0" /></linearGradient></defs>
+        <polygon points={`0,${H} ${line.join(' ')} ${W},${H}`} fill="url(#eg)" />
+        <polyline points={line.join(' ')} fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
+        {hover != null && <line x1={x(hover)} x2={x(hover)} y1="0" y2={H} stroke="#fff" stroke-opacity=".7" stroke-width="1" vector-effect="non-scaling-stroke" />}
+      </svg>
+      {hover != null && <div class="elev-tip" style={`left:${Math.min(88, Math.max(12, (dist[hover] / total) * 100))}%`}>{(dist[hover] / 1000).toFixed(1)} km · {Math.round(ele[hover])} m</div>}
+    </div>
+    <div class="elev-f"><span>{Math.round(lo)} m</span><span>{Math.round(hi)} m</span></div>
+    {route.scores.paved + route.scores.quiet > 0 && <div class="scores"><span>{t('pavedPct')} {Math.round(route.scores.paved * 100)}%</span><span>{t('quiet')} {Math.round(route.scores.quiet * 100)}%</span><span>{t('green')} {Math.round(route.scores.green * 100)}%</span><span>{t('turns')} {route.scores.turnsPerKm.toFixed(1)}</span></div>}
   </div>;
 }

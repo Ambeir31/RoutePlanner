@@ -120,3 +120,20 @@ button:active:not(:disabled){transform:scale(.95)}
 .sel-list button.on{color:var(--accent)}
 .sel-list button+button{border-top:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* history, heatmap, elevation */
+.tabs{display:flex;gap:4px;background:var(--raise);border-radius:10px;padding:3px;margin:8px 0 12px}
+.tabs button{flex:1;padding:8px;border-radius:8px;color:var(--dim);font-weight:500}
+.tabs button.on{background:rgba(255,255,255,.12);color:var(--txt)}
+.empty{color:var(--dim)}
+.hrow{display:flex;align-items:center;gap:8px;margin-bottom:8px;animation:fadein .3s var(--ease) backwards}
+.hmain{flex:1;text-align:left;padding:10px 12px;border-radius:12px;background:var(--raise);border:1px solid var(--line)}
+.hmain b{display:block;font-weight:600}.hmain small{color:var(--dim)}
+.heat{position:absolute;left:16px;right:16px;top:190px;bottom:24px;border-radius:16px;overflow:hidden;border:1px solid var(--line)}
+.elev{margin:2px 0 8px}
+.elev-h,.elev-f{display:flex;justify-content:space-between;color:var(--dim);font-size:11px}
+.elev-c{position:relative;height:56px;touch-action:none;margin:2px 0}
+.elev-c svg{width:100%;height:100%;display:block}
+.elev-tip{position:absolute;top:-4px;transform:translateX(-50%);background:rgba(0,0,0,.75);padding:2px 8px;border-radius:8px;font-size:11px;white-space:nowrap;pointer-events:none}
+.sh.wide{display:block;width:100%;height:56px;border-radius:10px;margin:2px 0 8px}
+.scores{display:flex;justify-content:space-between;gap:6px;margin-top:6px;color:var(--dim);font-size:11px}

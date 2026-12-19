@@ -1,11 +1,11 @@
 import type { Route, Sport } from './types';
 export interface Settings {
-  lang: 'nl' | 'en'; accent: string; speed: Record<Sport, number>;
+  lang: 'nl' | 'en'; map: 'dark' | 'light'; accent: string; speed: Record<Sport, number>;
   intervalsId: string; intervalsKey: string;
 }
 export const ACCENTS = ['#34E58A', '#E83E9C', '#2EC4FF', '#FF9F1C', '#FFE14D', '#B388FF'];
 const DEF: Settings = {
-  lang: 'nl', accent: ACCENTS[0], speed: { run: 10.9, walk: 5, road: 25, gravel: 18 },
+  lang: 'nl', map: 'dark', accent: ACCENTS[0], speed: { run: 10.9, walk: 5, road: 25, gravel: 18 },
   intervalsId: '', intervalsKey: '',
 };
 export const loadSettings = (): Settings => {

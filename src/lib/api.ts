@@ -37,3 +37,9 @@ export async function fetchIntervalsSpeeds(id: string, key: string) {
   }
   return out;
 }
+export async function reverseName(p: [number, number], lang: string): Promise<string> {
+  try {
+    const r = await fetchT(`/api/reverse?lat=${p[1]}&lon=${p[0]}&lang=${lang}`, {}, 8000);
+    return r.ok ? (((await r.json()) as { name?: string }).name ?? '') : '';
+  } catch { return ''; }
+}
