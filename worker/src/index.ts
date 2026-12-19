@@ -158,6 +158,36 @@ app.get('/api/reverse', async (c) => {
   return c.json({ name: '' });
 });
 
+/** Typical speeds per sport, from the athlete's own recent intervals.icu activities (falls back to the run threshold pace). */
+app.get('/api/intervals/speeds', async (c) => {
+  const key = c.req.header('x-api-key'); const id = (c.req.header('x-athlete-id') || '0').trim() || '0';
+  if (!key) return c.json({ error: 'nokey' }, 400);
+  const auth = { authorization: 'Basic ' + btoa(`API_KEY:${key.trim()}`) };
+  const day = (d: number) => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
+  const base = `https://intervals.icu/api/v1/athlete/${encodeURIComponent(id)}`;
+  const r = await fetch(`${base}/activities?oldest=${day(150)}&newest=${day(0)}`, { headers: auth });
+  if (!r.ok) return c.json({ error: r.status === 401 || r.status === 403 ? 'auth' : r.status === 404 ? 'notfound' : 'server' }, 200);
+  const acts = (await r.json()) as { type?: string; distance?: number; moving_time?: number; start_date_local?: string }[];
+  const kind: Record<string, 'run' | 'walk' | 'road' | 'gravel'> = { Run: 'run', VirtualRun: 'run', TrailRun: 'run', Walk: 'walk', Hike: 'walk', Ride: 'road', VirtualRide: 'road', GravelRide: 'gravel', MountainBikeRide: 'gravel' };
+  const by: Record<string, number[]> = {}; 
+  for (const a of acts.slice().sort((x, y) => String(y.start_date_local).localeCompare(String(x.start_date_local)))) {
+    const k = a.type && kind[a.type]; if (!k || !a.distance || !a.moving_time || a.distance < 2000) continue;
+    (by[k] ??= []).length < 20 && by[k].push((a.distance / a.moving_time) * 3.6);
+  }
+  const med = (v: number[]) => { const s = [...v].sort((x, y) => x - y); return Math.round(s[Math.floor(s.length / 2)] * 10) / 10; };
+  const out: Record<string, { kmh: number; n: number }> = {};
+  for (const [k, v] of Object.entries(by)) out[k] = { kmh: med(v), n: v.length };
+  if (!out.run) {
+    const s = await fetch(`${base}/sport-settings`, { headers: auth }).catch(() => null);
+    if (s?.ok) {
+      const list = (await s.json()) as { types?: string[]; threshold_pace?: number }[];
+      const run = list.find((x) => x.threshold_pace && x.types?.includes('Run'));
+      if (run?.threshold_pace) out.run = { kmh: Math.round(run.threshold_pace * 3.6 * 0.82 * 10) / 10, n: 0 };
+    }
+  }
+  return c.json({ speeds: out });
+});
+
 app.get('/api/intervals/sport-settings', async (c) => {
   const id = c.req.header('x-athlete-id'), key = c.req.header('x-api-key');
   if (!id || !key) return c.json({ error: 'missing credentials' }, 400);

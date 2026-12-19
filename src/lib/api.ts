@@ -43,3 +43,9 @@ export async function reverseName(p: [number, number], lang: string): Promise<st
     return r.ok ? (((await r.json()) as { name?: string }).name ?? '') : '';
   } catch { return ''; }
 }
+export async function fetchIntervalsSpeeds2(id: string, key: string): Promise<Partial<Record<'run' | 'walk' | 'road' | 'gravel', { kmh: number; n: number }>>> {
+  const r = await fetchT('/api/intervals/speeds', { headers: { 'x-athlete-id': id, 'x-api-key': key } }, 20000);
+  const j = (await r.json()) as { error?: string; speeds?: any };
+  if (j.error) throw new Error(j.error);
+  return j.speeds ?? {};
+}

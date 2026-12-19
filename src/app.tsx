@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { MapView } from './map/MapView';
 import { HeatMap } from './map/HeatMap';
-import { fetchIntervalsSpeeds, fetchRoutes, fetchDetails, geocode, reverseName } from './lib/api';
+import { fetchIntervalsSpeeds2, fetchRoutes, fetchDetails, geocode, reverseName } from './lib/api';
 import { haversine } from './lib/geo';
 import { downloadGpx } from './lib/gpx';
 import { tr, type Key } from './lib/i18n';
@@ -265,7 +265,7 @@ export function App() {
 }
 
 function SettingsPanel({ st, setSt, t, close }: { st: Settings; setSt: (s: Settings) => void; t: (k: Key) => string; close: () => void }) {
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState(''); const [ivBusy, setIvBusy] = useState(false);
   return <div class="modal">
     <button class="ib" onClick={close}>{icons.close}</button><h2>{t('settings')}</h2>
     <p>{t('language')}</p>
@@ -276,12 +276,30 @@ function SettingsPanel({ st, setSt, t, close }: { st: Settings; setSt: (s: Setti
     <div class="row">{ACCENTS.map((c) => <button class={'sw' + (c === st.accent ? ' on' : '')} style={`background:${c}`} onClick={() => setSt({ ...st, accent: c })} />)}</div>
     <p>{t('pace')}</p>
     {SPORTS.map((s) => <div class="row"><label style="display:flex;gap:8px;align-items:center">{icons[s]} {t(s)}</label><input type="number" step="0.1" style="width:90px" value={st.speed[s]} onInput={(e) => setSt({ ...st, speed: { ...st.speed, [s]: +(e.target as HTMLInputElement).value || st.speed[s] } })} /></div>)}
-    <p>intervals.icu</p>
-    <div class="row"><input type="text" placeholder={t('athleteId')} value={st.intervalsId} onInput={(e) => setSt({ ...st, intervalsId: (e.target as HTMLInputElement).value })} /></div>
-    <div class="row"><input type="password" placeholder={t('apiKey')} value={st.intervalsKey} onInput={(e) => setSt({ ...st, intervalsKey: (e.target as HTMLInputElement).value })} /></div>
-    <button class="go alt" onClick={async () => {
-      try { const sp = await fetchIntervalsSpeeds(st.intervalsId, st.intervalsKey); setSt({ ...st, speed: { ...st.speed, ...sp } }); setMsg('✓'); } catch (e) { setMsg(String(e)); }
-    }}>{t('fetchIntervals')}</button> {msg}
+    <div class="iv">
+      <h3>{t('ivTitle')}</h3>
+      <p class="step">{t('ivStep1')}</p>
+      <a class="linkbtn" href="https://intervals.icu/settings" target="_blank" rel="noopener">{t('ivOpen')} ↗</a>
+      <p class="step">{t('ivStep2')}</p>
+      <input type="text" placeholder={`${t('athleteId')} (optioneel)`} value={st.intervalsId} autocapitalize="off" autocorrect="off" onInput={(e) => setSt({ ...st, intervalsId: (e.target as HTMLInputElement).value })} />
+      <input type="password" placeholder={t('apiKey')} value={st.intervalsKey} onInput={(e) => setSt({ ...st, intervalsKey: (e.target as HTMLInputElement).value })} />
+      <button class="go alt ivgo" disabled={ivBusy} onClick={async () => {
+        if (!st.intervalsKey.trim()) return setMsg(t('ivNokey'));
+        setIvBusy(true); setMsg('');
+        try {
+          const sp = await fetchIntervalsSpeeds2(st.intervalsId, st.intervalsKey);
+          const keys = (Object.keys(sp) as Sport[]);
+          if (!keys.length) setMsg(t('ivNone'));
+          else {
+            setSt({ ...st, speed: { ...st.speed, ...Object.fromEntries(keys.map((k) => [k, sp[k]!.kmh])) } });
+            setMsg(`✓ ${t('ivDone')}: ` + keys.map((k) => `${t(k)} ${sp[k]!.kmh} km/u${sp[k]!.n ? ` (${t('ivFrom')} ${sp[k]!.n} ${t('ivActs')})` : ''}`).join(' · '));
+          }
+        } catch (e) {
+          const m = (e as Error).message; setMsg(({ auth: t('ivAuth'), notfound: t('ivNotfound'), server: t('ivServer') } as Record<string, string>)[m] ?? (['offline', 'network', 'timeout'].includes(m) ? t(m as Key) : t('ivServer')));
+        } finally { setIvBusy(false); }
+      }}>{ivBusy ? <span class="spin" /> : t('ivBtn')}</button>
+      {msg && <p class={'ivmsg' + (msg.startsWith('✓') ? ' ok' : '')} key={msg}>{msg}</p>}
+    </div>
     <p style="color:var(--dim);font-size:12px;margin-top:28px">Build {__BUILD__}<br />Kaart © OpenStreetMap-bijdragers © CARTO · Routes: Valhalla · Zoeken: Photon/Nominatim</p>
   </div>;
 }

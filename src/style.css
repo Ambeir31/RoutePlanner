@@ -137,3 +137,11 @@ button:active:not(:disabled){transform:scale(.95)}
 .elev-tip{position:absolute;top:-4px;transform:translateX(-50%);background:rgba(0,0,0,.75);padding:2px 8px;border-radius:8px;font-size:11px;white-space:nowrap;pointer-events:none}
 .sh.wide{display:block;width:100%;height:56px;border-radius:10px;margin:2px 0 8px}
 .scores{display:flex;justify-content:space-between;gap:6px;margin-top:6px;color:var(--dim);font-size:11px}
+
+.iv{margin-top:18px;padding:14px;border-radius:14px;background:var(--raise);border:1px solid var(--line)}
+.iv h3{margin:0 0 8px;font-size:15px}
+.iv .step{color:var(--dim);font-size:13px;margin:8px 0}
+.iv input{margin:4px 0}
+.linkbtn{display:inline-block;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.1);color:var(--accent);text-decoration:none;font-weight:500}
+.ivgo{margin-top:8px;width:100%;height:44px!important;font-size:14px}
+.ivmsg{animation:fadein .25s var(--ease);color:#ff9a9a;font-size:13px}.ivmsg.ok{color:var(--accent)}
