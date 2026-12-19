@@ -169,12 +169,13 @@ export function App() {
           </div>
           {amountBox ?? <div class="est" style="flex:1;align-self:center">{end ? '' : t('endHint')}</div>}
         </div>
-        <div class="toggles">
+      </> : (amountBox && <div class="row2">{amountBox}</div>)}
+
+      <div class="toggles">
           <Toggle on={avoidBusy} text={t('avoidBusy')} onClick={() => setAvoidBusy(!avoidBusy)} />
           <Toggle on={paved} text={t('paved')} onClick={() => setPaved(!paved)} />
           <Toggle on={unpaved} text={t('unpaved')} onClick={() => setUnpaved(!unpaved)} />
         </div>
-      </> : (amountBox && <div class="row2">{amountBox}</div>)}
 
       {err && <div class="err">{err}</div>}
 
