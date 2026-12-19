@@ -43,7 +43,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [fly, setFly] = useState<LL | null>(null);
-  const [open, setOpen] = useState(true);
+  const [level, setLevel] = useState(2); // 2 = everything, 1 = compact, 0 = only the buttons
+  const open = level === 2;
   const [sheetH, setSheetH] = useState(300);
   const [kb, setKb] = useState(0);
   const [panel, setPanel] = useState<'' | 'settings' | 'history'>('');
@@ -105,7 +106,7 @@ export function App() {
     try {
             const r = await fetchRoutes({ sport, mode, start: from, end, distanceKm: km, avoidBusy, surface, round: nextRound, exclude, fast: true });
       setRoutes(r); setSel(0); setRound(nextRound); setSeen(exclude.concat(r.map((x) => x.id)));
-      if (r.length) setOpen(false);
+      if (r.length) setLevel(1);
       if (r.length) fetchDetails({ sport, avoidBusy, surface, routes: r }).then((d) => {
         if (!d.length) return;
         setRoutes((cur) => cur.map((x) => { const i = r.findIndex((y) => y.id === x.id); const e = d[i]; return e && i >= 0 ? { ...x, scores: e.scores, ascent: e.ascent, coords: e.ele ? x.coords.map((c, k) => [c[0], c[1], e.ele![k]]) : x.coords } : x; }));
@@ -158,7 +159,10 @@ export function App() {
     {hint && <div class="hint" style={`bottom:${sheetH + kb + 22}px`}>{hint}</div>}
 
     <div class="glass sheet" ref={sheet} style={kb ? `bottom:${kb + 8}px;max-height:${Math.max(160, window.innerHeight - kb - 90)}px` : ''}>
-      <button class="handle" aria-label={t(open ? 'collapse' : 'expand')} onClick={() => setOpen(!open)}><span />{open ? icons.down : icons.up}</button>
+      <div class="handle">
+        <button aria-label={t('collapse')} disabled={level === 0} onClick={() => setLevel(level - 1)}>{icons.down}</button>
+        <button aria-label={t('expand')} disabled={level === 2} onClick={() => setLevel(level + 1)}>{icons.up}</button>
+      </div>
 
       {open ? <>
         <div class="seg">{SPORTS.map((s) => <Ic n={s} on={sport === s} tip={t(s)} onClick={() => setSport(s)} />)}</div>
@@ -169,13 +173,13 @@ export function App() {
           </div>
           {amountBox ?? <div class="est" style="flex:1;align-self:center">{end ? '' : t('endHint')}</div>}
         </div>
-      </> : (amountBox && <div class="row2">{amountBox}</div>)}
+      </> : level === 1 ? (amountBox && <div class="row2">{amountBox}</div>) : null}
 
-      <div class="toggles">
+      {level > 0 && <div class="toggles">
           <Toggle on={avoidBusy} text={t('avoidBusy')} onClick={() => setAvoidBusy(!avoidBusy)} />
           <Toggle on={paved} text={t('paved')} onClick={() => setPaved(!paved)} />
           <Toggle on={unpaved} text={t('unpaved')} onClick={() => setUnpaved(!unpaved)} />
-        </div>
+        </div>}
 
       {err && <div class="err">{err}</div>}
 
