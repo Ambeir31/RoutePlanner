@@ -30,10 +30,8 @@ svg{width:18px;height:18px}
 .hint{position:fixed;left:50%;transform:translateX(-50%);z-index:8;background:rgba(16,16,20,.9);border:1px solid var(--accent);color:var(--txt);font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding:5px 12px;border-radius:999px;pointer-events:none;white-space:nowrap}
 
 .sheet{position:fixed;left:10px;right:10px;bottom:calc(var(--sab) + 10px);transition:bottom .2s;z-index:5;border-radius:var(--r-out);padding:0 var(--pad) var(--pad);max-height:72dvh;overflow:auto}
-.handle{display:flex;justify-content:center;gap:28px;padding:2px 0 4px;color:var(--dim)}
-.handle button{display:flex;align-items:center;justify-content:center;width:56px;height:26px;border-radius:var(--r-in);background:var(--raise);color:var(--txt)}
-.handle button:disabled{opacity:.25}
-.handle svg{width:14px;height:14px}
+.handle{display:flex;justify-content:center;align-items:center;height:22px;margin:0 -12px;touch-action:none;cursor:grab}
+.handle i{width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,.28)}
 .seg{display:flex;gap:4px;margin-bottom:8px}
 .seg>*{flex:1}
 .seg button:not(.ib){padding:8px 4px;border-radius:var(--r-in);color:var(--dim);font-weight:500}

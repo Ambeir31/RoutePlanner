@@ -45,6 +45,7 @@ export function App() {
   const [fly, setFly] = useState<LL | null>(null);
   const [level, setLevel] = useState(2); // 2 = everything, 1 = compact, 0 = only the buttons
   const open = level === 2;
+  const drag = useRef(0), last = useRef(2);
   const [sheetH, setSheetH] = useState(300);
   const [kb, setKb] = useState(0);
   const [panel, setPanel] = useState<'' | 'settings' | 'history'>('');
@@ -106,7 +107,7 @@ export function App() {
     try {
             const r = await fetchRoutes({ sport, mode, start: from, end, distanceKm: km, avoidBusy, surface, round: nextRound, exclude, fast: true });
       setRoutes(r); setSel(0); setRound(nextRound); setSeen(exclude.concat(r.map((x) => x.id)));
-      if (r.length) setLevel(1);
+      if (r.length) setLevel((l) => (l === 0 ? 0 : 1));
       if (r.length) fetchDetails({ sport, avoidBusy, surface, routes: r }).then((d) => {
         if (!d.length) return;
         setRoutes((cur) => cur.map((x) => { const i = r.findIndex((y) => y.id === x.id); const e = d[i]; return e && i >= 0 ? { ...x, scores: e.scores, ascent: e.ascent, coords: e.ele ? x.coords.map((c, k) => [c[0], c[1], e.ele![k]]) : x.coords } : x; }));
@@ -159,10 +160,13 @@ export function App() {
     {hint && <div class="hint" style={`bottom:${sheetH + kb + 22}px`}>{hint}</div>}
 
     <div class="glass sheet" ref={sheet} style={kb ? `bottom:${kb + 8}px;max-height:${Math.max(160, window.innerHeight - kb - 90)}px` : ''}>
-      <div class="handle">
-        <button aria-label={t('collapse')} disabled={level === 0} onClick={() => setLevel(level - 1)}>{icons.down}</button>
-        <button aria-label={t('expand')} disabled={level === 2} onClick={() => setLevel(level + 1)}>{icons.up}</button>
-      </div>
+      <div class="handle" role="button" aria-label={t(level ? 'collapse' : 'expand')}
+        onPointerDown={(e) => { drag.current = e.clientY; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
+        onPointerUp={(e) => {
+          const dy = e.clientY - drag.current;
+          if (dy > 12 || (Math.abs(dy) <= 12 && level > 0)) { if (level) { last.current = level; setLevel(0); } }
+          else setLevel(last.current);
+        }}><i /></div>
 
       {open ? <>
         <div class="seg">{SPORTS.map((s) => <Ic n={s} on={sport === s} tip={t(s)} onClick={() => setSport(s)} />)}</div>
