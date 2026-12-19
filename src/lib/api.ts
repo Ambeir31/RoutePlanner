@@ -1,22 +1,30 @@
 import type { RequestParams, Route } from './types';
+/** fetch with a timeout and friendly errors (offline / too slow). */
+async function fetchT(url: string, init: RequestInit = {}, ms = 30000): Promise<Response> {
+  const ctl = new AbortController(); const h = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, { ...init, signal: init.signal ?? ctl.signal }); }
+  catch (e) { throw new Error((e as Error).name === 'AbortError' ? 'timeout' : navigator.onLine === false ? 'offline' : 'network'); }
+  finally { clearTimeout(h); }
+}
 export async function fetchRoutes(p: RequestParams): Promise<Route[]> {
-  const r = await fetch('/api/routes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) });
+  const r = await fetchT('/api/routes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) });
   if (!r.ok) throw new Error(`Server ${r.status} ${(await r.text().catch(() => '')).slice(0, 80)}`);
   const j = (await r.json()) as { routes: Route[]; error?: string };
   if (!j.routes.length && j.error) throw new Error(j.error);
   return j.routes;
 }
 export async function fetchDetails(p: { sport: string; avoidBusy: boolean; surface: string; routes: Route[] }): Promise<{ scores: Route['scores']; ascent: number; ele: number[] | null }[]> {
-  const r = await fetch('/api/details', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+  const r = await fetchT('/api/details', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
     sport: p.sport, avoidBusy: p.avoidBusy, surface: p.surface,
     routes: p.routes.map((x) => ({ coords: x.coords, distance: x.distance, turns: x.scores.turnsPerKm * (x.distance / 1000) })),
   }) });
   if (!r.ok) return [];
   return ((await r.json()) as { details: any[] }).details;
 }
-export async function geocode(q: string, near?: [number, number], final = false) {
-  const r = await fetch(`/api/geocode?q=${encodeURIComponent(q)}${near ? `&lon=${near[0]}&lat=${near[1]}` : ''}${final ? '&final=1' : ''}`);
-  return ((await r.json()) as { hits: { name: string; lon: number; lat: number }[] }).hits;
+export async function geocode(q: string, near?: [number, number], final = false, signal?: AbortSignal) {
+  const r = await fetchT(`/api/geocode?q=${encodeURIComponent(q)}${near ? `&lon=${near[0]}&lat=${near[1]}` : ''}${final ? '&final=1' : ''}`, { signal }, 12000);
+  if (!r.ok) return [];
+  return ((await r.json()) as { hits: { name: string; lon: number; lat: number }[] }).hits ?? [];
 }
 /** Returns speeds in km/h per sport from intervals.icu threshold pace/speed. */
 export async function fetchIntervalsSpeeds(id: string, key: string) {

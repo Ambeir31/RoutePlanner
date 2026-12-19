@@ -18,6 +18,13 @@ const getPos = (): Promise<LL | undefined> => new Promise((res) => {
   navigator.geolocation.getCurrentPosition((p) => res([p.coords.longitude, p.coords.latitude]), () => res(undefined), { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 });
 });
 
+let sayFn: (s: string) => void = () => {};
+// Defined outside App so the buttons keep their DOM element between renders (a tap is never lost to a re-render).
+const Ic = ({ n, on, tip, onClick, cls = '' }: { n: keyof typeof icons; on?: boolean; tip: string; onClick: () => void; cls?: string }) =>
+  <button class={`ib ${cls}${on ? ' on' : ''}`} aria-label={tip} onClick={() => { sayFn(tip); onClick(); }}>{icons[n]}</button>;
+const Toggle = ({ on, text, onClick }: { on: boolean; text: string; onClick: () => void }) =>
+  <button class="tg" role="switch" aria-checked={on} onClick={onClick}><span>{text}</span><i class={on ? 'on' : ''} /></button>;
+
 export function App() {
   const [st, setSt] = useState<Settings>(loadSettings);
   const t = (k: Key) => tr(st.lang, k);
@@ -36,6 +43,9 @@ export function App() {
   const [qs, setQs] = useState(''); const [qe, setQe] = useState('');
   const [active, setActive] = useState<'start' | 'end' | null>(null);
   const [hits, setHits] = useState<Hit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [noHits, setNoHits] = useState(false);
+  const [detailsBusy, setDetailsBusy] = useState(false);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [sel, setSel] = useState(0);
   const [round, setRound] = useState(0);
@@ -72,10 +82,20 @@ export function App() {
   }, []);
   useEffect(() => {
     const text = active === 'start' ? qs : active === 'end' ? qe : '';
-    if (text.length < 3) return setHits([]);
-    const h = setTimeout(() => geocode(text, gps).then(setHits).catch(() => setHits([])), 350);
-    return () => clearTimeout(h);
+    if (text.length < 3) { setHits([]); setSearching(false); return; }
+    const ctl = new AbortController();
+    const h = setTimeout(() => {
+      setSearching(true);
+      geocode(text, gps, false, ctl.signal).then((r) => { if (!ctl.signal.aborted) { setHits(r); setSearching(false); setNoHits(r.length === 0); } })
+        .catch(() => { if (!ctl.signal.aborted) { setHits([]); setSearching(false); } });
+    }, 350);
+    return () => { clearTimeout(h); ctl.abort(); };
   }, [qs, qe, active]);
+  // tap outside the search box closes the suggestions
+  useEffect(() => {
+    const f = (e: PointerEvent) => { if (!(e.target as HTMLElement).closest?.('.search')) { setHits([]); setNoHits(false); setActive(null); } };
+    document.addEventListener('pointerdown', f); return () => document.removeEventListener('pointerdown', f);
+  }, []);
 
   const amount = Math.max(0, parseFloat(amountText.replace(',', '.')) || 0);
   const surface: Surface = paved && unpaved ? 'mixed' : paved ? 'paved' : unpaved ? 'unpaved' : 'any';
@@ -86,7 +106,7 @@ export function App() {
   async function locate(reset = true) {
     if (reset) { setManualStart(undefined); setQs(''); }
     const p = await getPos();
-    if (p) { setGps(p); if (reset || !manualStart) setFly(p); }
+    if (p) { setGps(p); if (reset || !manualStart) setFly(p); } else setErr(t('noLocation'));
   }
   function pick(h: Hit) {
     const c: LL = [h.lon, h.lat];
@@ -102,6 +122,7 @@ export function App() {
     if (!from) return setErr(t('noLocation'));
     if (mode === 'ab' && !end) return setErr(t('endHint'));
     if (mode === 'loop' && km < 0.5) return setErr(t('enterDistance'));
+    if (mode === 'loop' && (km > 150 || (byTime && amount > 900))) return setErr(t('maxDistance'));
     setBusy(true);
     const nextRound = opts.more ? round + 1 : 0;
     const exclude = opts.more ? seen : [];
@@ -109,27 +130,24 @@ export function App() {
             const r = await fetchRoutes({ sport, mode, start: from, end, distanceKm: km, avoidBusy, surface, round: nextRound, exclude, fast: true });
       setRoutes(r); setSel(0); setRound(nextRound); setSeen(exclude.concat(r.map((x) => x.id)));
       if (r.length) setLevel((l) => (l === 0 ? 0 : 1));
-      if (r.length) fetchDetails({ sport, avoidBusy, surface, routes: r }).then((d) => {
+      if (r.length) { setDetailsBusy(true); fetchDetails({ sport, avoidBusy, surface, routes: r }).then((d) => {
         if (!d.length) return;
         setRoutes((cur) => cur.map((x) => { const i = r.findIndex((y) => y.id === x.id); const e = d[i]; return e && i >= 0 ? { ...x, scores: e.scores, ascent: e.ascent, coords: e.ele ? x.coords.map((c, k) => [c[0], c[1], e.ele![k]]) : x.coords } : x; }));
-      }).catch(() => {});
-    } catch (e) { setErr(`${t('error')}: ${(e as Error).message}`); } finally { setBusy(false); }
+      }).catch(() => {}).finally(() => setDetailsBusy(false)); }
+    } catch (e) { const m = (e as Error).message; setErr(['timeout', 'offline', 'network'].includes(m) ? t(m as Key) : `${t('error')}: ${m}`); } finally { setBusy(false); }
   }
   const current = routes[sel];
   const name = () => `${t(sport)} ${(current.distance / 1000).toFixed(1)} km`;
   const estimate = byTime ? `≈ ${km.toFixed(1)} km` : `≈ ${fmtDuration(minutesFor(amount, speed))}`;
 
-  const Ic = ({ n, on, tip, onClick, cls = '' }: { n: keyof typeof icons; on?: boolean; tip: string; onClick: () => void; cls?: string }) =>
-    <button class={`ib ${cls}${on ? ' on' : ''}`} aria-label={tip} onClick={() => { say(tip); onClick(); }}>{icons[n]}</button>;
-  const Toggle = ({ on, text, onClick }: { on: boolean; text: string; onClick: () => void }) =>
-    <button class="tg" role="switch" aria-checked={on} onClick={onClick}><span>{text}</span><i class={on ? 'on' : ''} /></button>;
+  sayFn = say;
   const field = (which: 'start' | 'end', value: string, set: (v: string) => void, ph: string, has: boolean, clear: () => void) => (
     <div class="field">
       <span class={'dot ' + (which === 'start' ? 'a' : 'b')} />
       <input value={value} placeholder={ph} enterkeyhint="search" onFocus={() => setActive(which)}
         onKeyDown={(e) => { if (e.key === 'Enter' && value.length >= 2) { setActive(which); geocode(value, gps, true).then(setHits).catch(() => setHits([])); (e.target as HTMLInputElement).blur(); } }}
         onInput={(e) => { setActive(which); set((e.target as HTMLInputElement).value); }} />
-      {has && <button class="x" aria-label="clear" onClick={clear}>{icons.close}</button>}
+      {active === which && searching ? <span class="spin" /> : has && <button class="x" aria-label="clear" onClick={clear}>{icons.close}</button>}
     </div>);
 
   const amountBox = mode === 'loop' ? (
@@ -150,7 +168,7 @@ export function App() {
       <div class="glass search">
         {field('start', qs, setQs, t('myLocation'), !!manualStart, () => { setManualStart(undefined); setQs(''); })}
         {mode === 'ab' && field('end', qe, setQe, t('destination'), !!end, () => { setEnd(undefined); setQe(''); })}
-        {hits.length > 0 && <div class="hits">{hits.map((h) => <button onClick={() => pick(h)}>{h.name}</button>)}</div>}
+        {(hits.length > 0 || (noHits && !searching && active)) && <div class="hits">{hits.length ? hits.map((h, i) => <button style={`animation-delay:${i * 40}ms`} onClick={() => pick(h)}><span class="pin">{icons.locate}</span>{h.name}</button>) : <div class="none">{t('noResults')}</div>}</div>}
       </div>
       <div class="side">
         <Ic n="settings" cls="glass" tip={t('settings')} onClick={() => setPanel('settings')} />
@@ -202,21 +220,22 @@ export function App() {
         </div>
       </div>
 
-      {err && <div class="err">{err}</div>}
+      {err && <div class="err" key={err}>{err}</div>}
 
+      {busy && routes.length === 0 && <div class="mini">{[0, 1, 2].map((i) => <div class="rc skel" style={`animation-delay:${i * 120}ms`}><span>&nbsp;</span><small>&nbsp;</small></div>)}</div>}
       {routes.length > 0 && (open
-        ? <div class="cards">{routes.map((r, i) => (
+        ? <div class={'cards' + (busy ? ' busy' : '')}>{routes.map((r, i) => (
           <button class={'card' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}>
             <b>{(r.distance / 1000).toFixed(1)}<em>km</em></b>
             <small>{fmtDuration(minutesFor(r.distance / 1000, speed))} · ↑{Math.round(r.ascent)} m</small>
             <small>{t('pavedPct')} {Math.round(r.scores.paved * 100)}% · {t('quiet')} {Math.round(r.scores.quiet * 100)}%</small>
             <small>{t('green')} {Math.round(r.scores.green * 100)}% · {t('turns')} {r.scores.turnsPerKm.toFixed(1)}</small>
           </button>))}</div>
-        : <div class="mini">{routes.map((r, i) => <button class={'rc' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}><span>{r.label} <b>{(r.distance / 1000).toFixed(1)}</b> km</span><small>{fmtDuration(minutesFor(r.distance / 1000, speed))}{r.ascent > 0 ? ` · ↑${Math.round(r.ascent)} m` : ''}</small></button>)}</div>)}
+        : <div class={'mini' + (busy ? ' busy' : '')}>{routes.map((r, i) => <button class={'rc' + (i === sel ? ' on' : '')} onClick={() => setSel(i)}><span>{r.label} <b>{(r.distance / 1000).toFixed(1)}</b> km</span><small>{fmtDuration(minutesFor(r.distance / 1000, speed))}{r.ascent > 0 ? ` · ↑${Math.round(r.ascent)} m` : detailsBusy ? <> · <i class="sh" /></> : ''}</small></button>)}</div>)}
 
       <div class="actions">
         {routes.length > 0 ? <Ic n="refresh" cls="alt" tip={t('more')} onClick={() => !busy && run({ more: true })} /> : <span />}
-        <button class="go" disabled={busy} onClick={() => run()}>{busy ? '…' : t('generate')}</button>
+        <button class="go" disabled={busy} onClick={() => run()}>{busy ? <svg class="loader" viewBox="0 0 48 16" aria-label={t('loading')}><path d="M2 12 C10 12 10 4 18 4 S28 12 34 8 S42 4 46 4" /></svg> : t('generate')}</button>
         {routes.length > 0 ? <Ic n="garmin" cls="alt end" tip={t('garmin')} onClick={() => downloadGpx(current, name())} /> : <span />}
       </div>
     </div>
@@ -229,7 +248,8 @@ function SettingsPanel({ st, setSt, t, close }: { st: Settings; setSt: (s: Setti
   const [msg, setMsg] = useState('');
   return <div class="modal">
     <button class="ib" onClick={close}>{icons.close}</button><h2>{t('settings')}</h2>
-    <div class="seg"><button class={st.lang === 'nl' ? 'on' : ''} onClick={() => setSt({ ...st, lang: 'nl' })}>Nederlands</button><button class={st.lang === 'en' ? 'on' : ''} onClick={() => setSt({ ...st, lang: 'en' })}>English</button></div>
+    <p>{t('language')}</p>
+    <Select value={st.lang} options={[{ v: 'nl', l: 'Nederlands' }, { v: 'en', l: 'English' }]} onChange={(v) => setSt({ ...st, lang: v as 'nl' | 'en' })} />
     <p>{t('color')}</p>
     <div class="row">{ACCENTS.map((c) => <button class={'sw' + (c === st.accent ? ' on' : '')} style={`background:${c}`} onClick={() => setSt({ ...st, accent: c })} />)}</div>
     <p>{t('pace')}</p>
@@ -241,5 +261,14 @@ function SettingsPanel({ st, setSt, t, close }: { st: Settings; setSt: (s: Setti
       try { const sp = await fetchIntervalsSpeeds(st.intervalsId, st.intervalsKey); setSt({ ...st, speed: { ...st.speed, ...sp } }); setMsg('✓'); } catch (e) { setMsg(String(e)); }
     }}>{t('fetchIntervals')}</button> {msg}
     <p style="color:var(--dim);font-size:12px;margin-top:28px">Build {__BUILD__}<br />Kaart © OpenStreetMap-bijdragers © CARTO · Routes: Valhalla · Zoeken: Photon/Nominatim</p>
+  </div>;
+}
+
+function Select({ value, options, onChange }: { value: string; options: { v: string; l: string }[]; onChange: (v: string) => void }) {
+  const [o, setO] = useState(false);
+  const cur = options.find((x) => x.v === value) ?? options[0];
+  return <div class={'sel' + (o ? ' open' : '')}>
+    <button class="sel-btn" onClick={() => setO(!o)} aria-expanded={o}><span>{cur.l}</span><i>{icons.down}</i></button>
+    {o && <div class="sel-list">{options.map((x, i) => <button class={x.v === value ? 'on' : ''} style={`animation-delay:${i * 35}ms`} onClick={() => { onChange(x.v); setO(false); }}>{x.l}{x.v === value && <b>✓</b>}</button>)}</div>}
   </div>;
 }

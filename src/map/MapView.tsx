@@ -77,14 +77,10 @@ export function MapView(p: Props) {
       stop(); animatedId.current = key;
       if (m.getLayer(layer)) m.setPaintProperty(layer, 'line-opacity', 0);
       const feat = (cs: number[][]) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: cs } }) as any;
-      const head = (c: number[]) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } }) as any;
-      for (const id of ['anim-line', 'anim-head', 'anim-halo']) { if (m.getLayer(id)) m.removeLayer(id); }
-      for (const id of ['anim-line', 'anim-pt']) { if (m.getSource(id)) m.removeSource(id); }
+      if (m.getLayer('anim-line')) m.removeLayer('anim-line');
+      if (m.getSource('anim-line')) m.removeSource('anim-line');
       m.addSource('anim-line', { type: 'geojson', data: feat([pts[0], pts[0]]) });
-      m.addSource('anim-pt', { type: 'geojson', data: head(pts[0]) });
       m.addLayer({ id: 'anim-line', type: 'line', source: 'anim-line', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': p.accent, 'line-width': 6 } });
-      m.addLayer({ id: 'anim-halo', type: 'circle', source: 'anim-pt', paint: { 'circle-radius': 16, 'circle-color': p.accent, 'circle-opacity': 0.25, 'circle-blur': 0.8 } });
-      m.addLayer({ id: 'anim-head', type: 'circle', source: 'anim-pt', paint: { 'circle-radius': 6, 'circle-color': '#fff', 'circle-stroke-color': p.accent, 'circle-stroke-width': 3 } });
       anim.current = { id: sel.id, raf: 0, layer };
       const t0 = performance.now(), DUR = 1500;
       const step = (now: number) => {
@@ -93,12 +89,11 @@ export function MapView(p: Props) {
         const seg = cum[i] - cum[i - 1] || 1, f = Math.min(1, Math.max(0, (target - cum[i - 1]) / seg));
         const tip = [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f];
         (m.getSource('anim-line') as maplibregl.GeoJSONSource)?.setData(feat([...pts.slice(0, i), tip]));
-        (m.getSource('anim-pt') as maplibregl.GeoJSONSource)?.setData(head(tip));
         if (k < 1) anim.current!.raf = requestAnimationFrame(step);
         else {
           if (m.getLayer(layer)) m.setPaintProperty(layer, 'line-opacity', 1);
-          for (const id of ['anim-head', 'anim-halo', 'anim-line']) if (m.getLayer(id)) m.removeLayer(id);
-          for (const id of ['anim-line', 'anim-pt']) if (m.getSource(id)) m.removeSource(id);
+          if (m.getLayer('anim-line')) m.removeLayer('anim-line');
+          if (m.getSource('anim-line')) m.removeSource('anim-line');
           anim.current = null;
         }
       };
