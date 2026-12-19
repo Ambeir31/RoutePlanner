@@ -76,5 +76,5 @@ svg{width:18px;height:18px}
 
 @keyframes swap{from{opacity:0;filter:blur(4px)}to{opacity:1;filter:blur(0)}}
 .handle svg,.ib svg{animation:swap .2s ease-out}
-@keyframes rise{from{transform:translateY(70px);opacity:.5}to{transform:none;opacity:1}}
-.sheet.rise{animation:rise .22s ease-out}
+.fold{overflow:hidden}
+.fold.shut{height:0;visibility:hidden}

@@ -24,6 +24,8 @@ export function MapView(p: Props) {
   const map = useRef<maplibregl.Map | undefined>(undefined);
   const mk = useRef<maplibregl.Marker[]>([]);
   const cb = useRef(p); cb.current = p;
+  const anim = useRef<{ id: string; raf: number; layer: string } | null>(null);
+  const animatedId = useRef('');
 
   useEffect(() => {
     const m = new maplibregl.Map({ container: box.current!, style: STYLE_URL, center: DEFAULT_CENTER, zoom: 12, attributionControl: false });
@@ -35,6 +37,7 @@ export function MapView(p: Props) {
 
   useEffect(() => {
     const m = map.current!;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const draw = () => {
       p.routes.forEach((r, i) => {
         const id = `route-${i}`, on = i === p.selected;
@@ -44,7 +47,7 @@ export function MapView(p: Props) {
         else { m.addSource(id, { type: 'geojson', data }); m.addLayer({ id, type: 'line', source: id, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: {} }); }
         m.setPaintProperty(id, 'line-color', p.accent);
         m.setPaintProperty(id, 'line-width', on ? 6 : 4);
-        m.setPaintProperty(id, 'line-opacity', on ? 1 : 0.35);
+        m.setPaintProperty(id, 'line-opacity', on ? ((anim.current && anim.current.layer === id) || (animatedId.current !== r.id + ':' + i && !reduce) ? 0 : 1) : 0.35);
         if (on) m.moveLayer(id);
       });
       for (let i = p.routes.length; i < 3; i++) if (m.getLayer(`route-${i}`)) { m.removeLayer(`route-${i}`); m.removeSource(`route-${i}`); }
@@ -58,6 +61,52 @@ export function MapView(p: Props) {
     };
     if (m.isStyleLoaded()) draw(); else m.once('load', draw);
   }, [p.routes, p.selected, p.accent, p.bottomPad]);
+
+  // Draw the selected route from start to finish with a glowing head.
+  useEffect(() => {
+    const m = map.current!; const sel = p.routes[p.selected];
+    if (!sel || animatedId.current === sel.id + ':' + p.selected) return;
+    const key = sel.id + ':' + p.selected;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { animatedId.current = key; return; }
+    const pts = sel.coords.map((c) => [c[0], c[1]] as [number, number]);
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], (pts[i][1] - pts[i - 1][1])));
+    const total = cum[cum.length - 1] || 1;
+    const layer = `route-${p.selected}`;
+    const stop = () => { if (anim.current) cancelAnimationFrame(anim.current.raf); };
+    const start = () => {
+      stop(); animatedId.current = key;
+      if (m.getLayer(layer)) m.setPaintProperty(layer, 'line-opacity', 0);
+      const feat = (cs: number[][]) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: cs } }) as any;
+      const head = (c: number[]) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } }) as any;
+      for (const id of ['anim-line', 'anim-head', 'anim-halo']) { if (m.getLayer(id)) m.removeLayer(id); }
+      for (const id of ['anim-line', 'anim-pt']) { if (m.getSource(id)) m.removeSource(id); }
+      m.addSource('anim-line', { type: 'geojson', data: feat([pts[0], pts[0]]) });
+      m.addSource('anim-pt', { type: 'geojson', data: head(pts[0]) });
+      m.addLayer({ id: 'anim-line', type: 'line', source: 'anim-line', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': p.accent, 'line-width': 6 } });
+      m.addLayer({ id: 'anim-halo', type: 'circle', source: 'anim-pt', paint: { 'circle-radius': 16, 'circle-color': p.accent, 'circle-opacity': 0.25, 'circle-blur': 0.8 } });
+      m.addLayer({ id: 'anim-head', type: 'circle', source: 'anim-pt', paint: { 'circle-radius': 6, 'circle-color': '#fff', 'circle-stroke-color': p.accent, 'circle-stroke-width': 3 } });
+      anim.current = { id: sel.id, raf: 0, layer };
+      const t0 = performance.now(), DUR = 1500;
+      const step = (now: number) => {
+        const k = Math.min(1, (now - t0) / DUR), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; // ease in-out
+        const target = e * total; let i = 1; while (i < cum.length - 1 && cum[i] < target) i++;
+        const seg = cum[i] - cum[i - 1] || 1, f = Math.min(1, Math.max(0, (target - cum[i - 1]) / seg));
+        const tip = [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f];
+        (m.getSource('anim-line') as maplibregl.GeoJSONSource)?.setData(feat([...pts.slice(0, i), tip]));
+        (m.getSource('anim-pt') as maplibregl.GeoJSONSource)?.setData(head(tip));
+        if (k < 1) anim.current!.raf = requestAnimationFrame(step);
+        else {
+          if (m.getLayer(layer)) m.setPaintProperty(layer, 'line-opacity', 1);
+          for (const id of ['anim-head', 'anim-halo', 'anim-line']) if (m.getLayer(id)) m.removeLayer(id);
+          for (const id of ['anim-line', 'anim-pt']) if (m.getSource(id)) m.removeSource(id);
+          anim.current = null;
+        }
+      };
+      anim.current.raf = requestAnimationFrame(step);
+    };
+    const h = window.setTimeout(() => { if (m.isStyleLoaded()) start(); else m.once('load', start); }, 450);
+    return () => window.clearTimeout(h);
+  }, [p.routes, p.selected]);
 
   useEffect(() => {
     const m = map.current!;

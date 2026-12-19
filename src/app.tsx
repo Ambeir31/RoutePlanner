@@ -45,6 +45,7 @@ export function App() {
   const [fly, setFly] = useState<LL | null>(null);
   const [level, setLevel] = useState(2); // 2 = everything, 1 = compact, 0 = only the buttons
   const open = level === 2;
+  const fold = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; t: number } | null>(null), last = useRef(2);
   const [sheetH, setSheetH] = useState(300);
   const [kb, setKb] = useState(0);
@@ -161,45 +162,45 @@ export function App() {
 
     <div class="glass sheet" ref={sheet} style={kb ? `bottom:${kb + 8}px;max-height:${Math.max(160, window.innerHeight - kb - 90)}px` : ''}>
       <div class="handle" role="button" aria-label={t(level ? 'collapse' : 'expand')}
-        onPointerDown={(e) => { drag.current = { y: e.clientY, t: Date.now() }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); if (sheet.current) sheet.current.style.transition = 'none'; }}
+        onPointerDown={(e) => { drag.current = { y: e.clientY, t: Date.now() }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); if (fold.current) fold.current.style.transition = 'none'; }}
         onPointerMove={(e) => {
-          const el = sheet.current; if (!el || !drag.current) return;
-          const dy = e.clientY - drag.current.y;
-          const max = Math.max(0, el.offsetHeight - 74);
-          const ty = level > 0 ? Math.min(max, Math.max(0, dy)) : Math.max(-60, Math.min(0, dy * 0.6));
-          el.style.transform = `translateY(${ty}px)`;
+          const f = fold.current; if (!f || !drag.current) return;
+          const dy = e.clientY - drag.current.y, full = f.scrollHeight;
+          f.style.visibility = 'visible';
+          f.style.height = `${Math.min(full, Math.max(0, level > 0 ? full - dy : -dy))}px`;
         }}
         onPointerUp={(e) => {
-          const el = sheet.current, d = drag.current; drag.current = null; if (!el || !d) return;
+          const f = fold.current, d = drag.current; drag.current = null; if (!f || !d) return;
           const dy = e.clientY - d.y, fast = Math.abs(dy) / Math.max(1, Date.now() - d.t) > 0.5, tap = Math.abs(dy) < 6;
-          const max = Math.max(0, el.offsetHeight - 74);
-          el.style.transition = 'transform .18s ease-out';
-          if (level > 0 && (tap || dy > 40 || (fast && dy > 0))) {
-            el.style.transform = `translateY(${max}px)`;
-            window.setTimeout(() => { el.style.transition = 'none'; el.style.transform = ''; last.current = level; setLevel(0); window.setTimeout(() => { el.style.transition = ''; }, 30); }, 180);
-          } else if (level === 0 && (tap || dy < -24 || (fast && dy < 0))) {
-            el.style.transition = 'none'; el.style.transform = ''; setLevel(last.current);
-            el.classList.remove('rise'); void el.offsetWidth; el.classList.add('rise');
-            window.setTimeout(() => { el.style.transition = ''; }, 30);
-          } else el.style.transform = '';
+          const full = f.scrollHeight;
+          const go = (px: number, done: () => void) => {
+            f.style.visibility = 'visible';
+            f.style.height = `${f.offsetHeight}px`; void f.offsetWidth;
+            f.style.transition = 'height .28s cubic-bezier(.2,.8,.2,1)'; f.style.height = `${px}px`;
+            window.setTimeout(() => { f.style.transition = ''; f.style.height = ''; f.style.visibility = ''; done(); }, 290);
+          };
+          if (level > 0) {
+            if (tap || dy > 40 || (fast && dy > 0)) go(0, () => { last.current = level; setLevel(0); }); else go(full, () => {});
+          } else if (tap || dy < -24 || (fast && dy < 0)) go(full, () => setLevel(last.current)); else go(0, () => {});
         }}><i /></div>
 
-      {open ? <>
-        <div class="seg">{SPORTS.map((s) => <Ic n={s} on={sport === s} tip={t(s)} onClick={() => setSport(s)} />)}</div>
-        <div class="row2">
-          <div class="seg">
-            <Ic n="loop" on={mode === 'loop'} tip={t('loop')} onClick={() => setMode('loop')} />
-            <Ic n="ab" on={mode === 'ab'} tip={t('ab')} onClick={() => setMode('ab')} />
+      <div class={'fold' + (level === 0 ? ' shut' : '')} ref={fold}>
+        {(level === 0 ? last.current : level) === 2 ? <>
+          <div class="seg">{SPORTS.map((s) => <Ic n={s} on={sport === s} tip={t(s)} onClick={() => setSport(s)} />)}</div>
+          <div class="row2">
+            <div class="seg">
+              <Ic n="loop" on={mode === 'loop'} tip={t('loop')} onClick={() => setMode('loop')} />
+              <Ic n="ab" on={mode === 'ab'} tip={t('ab')} onClick={() => setMode('ab')} />
+            </div>
+            {amountBox ?? <div class="est" style="flex:1;align-self:center">{end ? '' : t('endHint')}</div>}
           </div>
-          {amountBox ?? <div class="est" style="flex:1;align-self:center">{end ? '' : t('endHint')}</div>}
-        </div>
-      </> : level === 1 ? (amountBox && <div class="row2">{amountBox}</div>) : null}
-
-      {level > 0 && <div class="toggles">
+        </> : (amountBox && <div class="row2">{amountBox}</div>)}
+        <div class="toggles">
           <Toggle on={avoidBusy} text={t('avoidBusy')} onClick={() => setAvoidBusy(!avoidBusy)} />
           <Toggle on={paved} text={t('paved')} onClick={() => setPaved(!paved)} />
           <Toggle on={unpaved} text={t('unpaved')} onClick={() => setUnpaved(!unpaved)} />
-        </div>}
+        </div>
+      </div>
 
       {err && <div class="err">{err}</div>}
 
