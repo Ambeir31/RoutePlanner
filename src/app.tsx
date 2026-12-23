@@ -4,7 +4,7 @@ import { haversine } from './lib/geo';
 import { downloadGpx } from './lib/gpx';
 import { tr, type Key } from './lib/i18n';
 import { fmtDuration, kmFor, minutesFor, num, parseNum } from './lib/pace';
-import { loadLast, loadPos, loadPrefs, loadSettings, saveLast, savePos, savePrefs, saveRoute, saveSettings, type Settings } from './lib/storage';
+import { type SavedRoute, loadLast, loadPos, loadPrefs, loadSettings, saveLast, savePos, savePrefs, saveRoute, saveSettings, type Settings } from './lib/storage';
 import type { Mode, Route, Sport, Surface } from './lib/types';
 import { MapView } from './map/MapView';
 import { Credit, Ic, Toggle } from './ui/controls';
@@ -52,6 +52,8 @@ export function App() {
   const [routes, setRoutes] = useState<Route[]>(last?.routes ?? []);
   const [sel, setSel] = useState(last?.sel ?? 0);
   const [made, setMade] = useState<Made | null>(last ? { sport: last.sport, mode: last.mode, key: '' } : null);
+  const [view, setView] = useState(0); // goes up with every new result, also when the same route is opened again
+  const showing = useRef(false); showing.current = routes.length > 0;
   const round = useRef(0), seen = useRef<string[]>([]), job = useRef(0);
   const [busy, setBusy] = useState(false);
   const [detailsBusy, setDetailsBusy] = useState(false);
@@ -121,7 +123,7 @@ export function App() {
     setLocating(true);
     const p = await position();
     setLocating(false);
-    if (p) { if (byUser || !last) setFly({ to: p }); } else if (byUser || !last) setErr(t('e_noLocation'));
+    if (p) { if (byUser || !showing.current) setFly({ to: p }); } else if (byUser || !showing.current) setErr(t('e_noLocation'));
   }
 
   const searchId = useRef(0);
@@ -147,6 +149,16 @@ export function App() {
     throw new ApiError(`address:${text.trim()}`);
   }
 
+  /** Elevation arrives a moment after the routes themselves. */
+  function loadDetails(r: Route[], id: number, done?: (r: Route[]) => void) {
+    setDetailsBusy(true);
+    fetchDetails(r).then((d) => {
+      if (job.current !== id || !d.some((x) => x?.ele)) return;
+      const full = r.map((x, i): Route => (d[i]?.ele ? { ...x, ascent: d[i].ascent, coords: x.coords.map((c, k) => [c[0], c[1], d[i].ele![k]]) } : x));
+      setRoutes(full); done?.(full);
+    }).catch(() => {}).finally(() => { if (job.current === id) setDetailsBusy(false); });
+  }
+
   async function run(more = false) {
     if (busy) return;
     setErr(''); setActive(null); (document.activeElement as HTMLElement | null)?.blur?.();
@@ -170,19 +182,26 @@ export function App() {
         seen.current = routes.map((x) => x.id);
         r = await fetchRoutes({ ...ask, round: n + 1, exclude: seen.current });
       }
+      if (job.current !== id) return; // a saved route was opened in the meantime
       round.current = n; seen.current = [...seen.current, ...r.map((x) => x.id)];
-      setRoutes(r); setSel(0); setCursor(null);
+      setRoutes(r); setSel(0); setView((v) => v + 1); setCursor(null);
       setMade({ sport, mode, end: to, manual: typed, key: JSON.stringify([sport, mode, mode === 'loop' ? km : 0, avoidBusy, surface, typed, mode === 'ab' ? to : 0]) });
       if (window.innerHeight < 720) setOpen(false); // small phone: make room for the route, one swipe brings the choices back
-      setDetailsBusy(true);
-      fetchDetails(r).then((d) => {
-        if (job.current !== id) return;
-        setRoutes((cur) => cur.map((x, i) => (d[i]?.ele && x.id === r[i]?.id ? { ...x, ascent: d[i].ascent, coords: x.coords.map((c, k) => [c[0], c[1], d[i].ele![k]]) } : x)));
-      }).catch(() => {}).finally(() => { if (job.current === id) setDetailsBusy(false); });
+      loadDetails(r, id);
     } catch (e) {
+      if (job.current !== id) return;
       const code = (e as ApiError).code ?? 'server';
       setErr(code.startsWith('address:') ? `${t('e_address')} ${code.slice(8)}` : t(`e_${ERRORS.includes(code) ? code : 'server'}` as Key));
-    } finally { setBusy(false); }
+    } finally { if (job.current === id) setBusy(false); }
+  }
+
+  /** Show a route from the history. */
+  function openSaved(s: SavedRoute) {
+    const id = ++job.current; // stops a search that is still running
+    setBusy(false); setErr(''); setCursor(null); setActive(null); setOpen(false);
+    setRoutes([s.route]); setSel(0); setView((v) => v + 1);
+    setMade({ sport: s.sport, mode: 'loop', key: '', manual: manualStart, end, fromHistory: true });
+    if (s.route.coords[0][2] == null) loadDetails([s.route], id, (r) => { saveRoute({ ...s, route: r[0] }).catch(() => {}); }); else setDetailsBusy(false);
   }
 
   function send() {
@@ -226,7 +245,7 @@ export function App() {
   const pad = { top: size.top + 24, bottom: size.sheet + 24, left: 32, right: 64 };
 
   return (<>
-    <MapView key={st.map} mapStyle={st.map} center={useRef(loadPos()).current ?? start} cursor={cursor} routes={routes} selected={sel} accent={st.accent} start={marks.a} end={marks.b}
+    <MapView key={st.map} mapStyle={st.map} center={useRef(loadPos()).current ?? start} cursor={cursor} routes={routes} view={view} selected={sel} accent={st.accent} start={marks.a} end={marks.b}
       fly={fly} pad={pad} onSelect={setSel} onFail={() => setErr(t('mapFail'))} />
     <div class="scrim" />
 
@@ -250,7 +269,7 @@ export function App() {
 
     <main class="glass sheet" ref={sheet} style={kb ? `bottom:${kb + 8}px` : ''}>
       <Credit />
-      <Fold open={open} setOpen={setOpen} label={t(open ? 'collapse' : 'expand')}>
+      <Fold instant={!!panel} open={open} setOpen={setOpen} label={t(open ? 'collapse' : 'expand')}>
         <div class="seg">{SPORTS.map((s) => <Ic key={s} n={s} on={sport === s} tip={t(s)} onTip={say} onClick={() => setSport(s)} />)}</div>
         <div class="row2">
           <div class="seg">
@@ -287,9 +306,7 @@ export function App() {
       </div>
     </main>
 
-    {panel === 'history' && <HistoryPage st={st} t={t} close={() => setPanel('')} onOpen={(s) => {
-      job.current++; setDetailsBusy(false); setErr(''); setRoutes([s.route]); setSel(0); setMade({ sport: s.sport, mode: 'loop', key: '', manual: manualStart, end, fromHistory: true }); setOpen(false); setPanel('');
-    }} />}
+    {panel === 'history' && <HistoryPage st={st} t={t} close={() => setPanel('')} onOpen={openSaved} />}
     {panel === 'settings' && <SettingsPage st={st} setSt={setSt} t={t} close={() => setPanel('')} />}
   </>);
 }

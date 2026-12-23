@@ -52,5 +52,8 @@ const tx = async <T,>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
   } finally { db.close(); }
 };
 export const saveRoute = (r: SavedRoute) => tx('readwrite', (s) => s.put(r));
-export const listRoutes = () => tx<SavedRoute[]>('readonly', (s) => s.getAll()).then((a) => a.sort((x, y) => y.savedAt - x.savedAt)).catch(() => [] as SavedRoute[]);
+/** Entries saved by older versions can lack data that newer screens expect. */
+const repair = (s: SavedRoute): SavedRoute => ({ ...s, sport: s.sport in DEFAULT_SPEED ? s.sport : 'run',
+  route: { ...s.route, label: s.route.label ?? 'A', ascent: s.route.ascent || 0, scores: s.route.scores ?? { quiet: 0, green: 0, paved: 0, unpaved: 0, turnsPerKm: 0 } } });
+export const listRoutes = () => tx<SavedRoute[]>('readonly', (s) => s.getAll()).then((a) => a.filter((x) => x.route?.coords?.length > 1).map(repair).sort((x, y) => y.savedAt - x.savedAt)).catch(() => [] as SavedRoute[]);
 export const deleteRoute = (id: string) => tx('readwrite', (s) => s.delete(id)).catch(() => {});

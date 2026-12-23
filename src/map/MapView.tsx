@@ -11,7 +11,7 @@ type LL = [number, number];
 /** Space covered by the search bar and the panel; the route is fitted in what is left. */
 export interface Pad { top: number; bottom: number; left: number; right: number }
 interface Props {
-  routes: Route[]; selected: number; accent: string; mapStyle: 'dark' | 'light';
+  routes: Route[]; selected: number; view: number; accent: string; mapStyle: 'dark' | 'light';
   start?: LL; end?: LL; center?: LL; pad: Pad; cursor?: LL | null;
   fly?: { to: LL } | null;
   onSelect: (i: number) => void; onFail: () => void;
@@ -31,7 +31,7 @@ const arrowImage = () => {
   return g.getImageData(0, 0, 40, 40);
 };
 /** Unique per result: the same id in another slot, or a new set, counts as a new drawing. */
-const keyOf = (r: Route | undefined, i: number) => (r ? `${r.id}#${i}` : '');
+const keyOf = (r: Route | undefined, i: number, view: number) => (r ? `${view}#${i}#${r.id}` : '');
 const DRAW_MS = 1500;
 
 export function MapView(p: Props) {
@@ -69,7 +69,7 @@ export function MapView(p: Props) {
     return () => { window.clearTimeout(timer); cancelAnimationFrame(raf.current); ro.disconnect(); m.remove(); };
   }, []);
 
-  const key = keyOf(p.routes[p.selected], p.selected);
+  const key = keyOf(p.routes[p.selected], p.selected, p.view);
 
   // All routes, faint; the selected one bright on top with arrows showing the direction.
   useEffect(() => {

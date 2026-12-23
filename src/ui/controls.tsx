@@ -13,7 +13,7 @@ export const Tabs = <T extends string>({ value, options, onChange }: { value: T;
   <div class="tabs">{options.map((o) => <button key={o.v} class={o.v === value ? 'on' : ''} aria-pressed={o.v === value} onClick={() => onChange(o.v)}>{o.l}</button>)}</div>;
 
 /** Full-screen page that slides in and out. */
-export function Page({ title, closeLabel, onClose, children }: { title: string; closeLabel: string; onClose: () => void; children: ComponentChildren }) {
+export function Page({ title, closeLabel, onClose, children }: { title: string; closeLabel: string; onClose: () => void; children: ComponentChildren | ((close: () => void) => ComponentChildren) }) {
   const [out, setOut] = useState(false);
   const el = useRef<HTMLDivElement>(null);
   const close = () => { setOut(true); window.setTimeout(onClose, 200); };
@@ -25,7 +25,7 @@ export function Page({ title, closeLabel, onClose, children }: { title: string; 
   }, []);
   return <div class={'modal' + (out ? ' out' : '')} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={el}>
     <header><h2>{title}</h2><button class="ib alt" aria-label={closeLabel} onClick={close}>{icons.close}</button></header>
-    <div class="body">{children}</div>
+    <div class="body">{typeof children === 'function' ? children(close) : children}</div>
   </div>;
 }
 
