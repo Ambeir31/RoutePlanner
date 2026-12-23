@@ -7,7 +7,7 @@ export interface RequestParams {
   sport: Sport; mode: Mode;
   start: [number, number]; end?: [number, number];
   distanceKm: number; avoidBusy: boolean; surface: Surface;
-  round: number; exclude: string[]; fast?: boolean; surprise?: boolean;
+  round: number; exclude: string[];
 }
 export interface RouteScores { quiet: number; green: number; turnsPerKm: number; paved: number; unpaved: number }
 export interface Route {

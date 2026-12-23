@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#0b0b0e" />
+<meta name="theme-color" content="#0a0a0c" />
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
 <title>RoutePlanner</title>
@@ -21,18 +21,21 @@
     if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.map(function (x) { return caches.delete(x); })); }));
     Promise.all(jobs).then(done, done);
   }
+  var nl = /^nl/i.test(navigator.language || 'nl');
+  // Only when there is no app on screen: a small hiccup later on must never cover a working app.
   function show(msg) {
-    if (document.getElementById('crash')) return;
+    if (document.querySelector('.sheet') || document.getElementById('crash')) return;
     var d = document.createElement('div'); d.id = 'crash';
     d.style.cssText = 'position:fixed;inset:0;z-index:99;background:#0a0a0c;color:#f4f4f6;padding:60px 20px;font:14px -apple-system,system-ui,sans-serif;overflow:auto';
-    d.innerHTML = '<p style="font-size:16px;font-weight:600">De app kon niet starten</p><p style="color:#ff8a8a;word-break:break-word"></p><button style="margin-top:12px;padding:12px 18px;border:0;border-radius:12px;background:#34E58A;font-weight:700">Herstel en herlaad</button>';
+    d.innerHTML = '<p style="font-size:16px;font-weight:600">' + (nl ? 'De app kon niet starten' : 'The app could not start') + '</p><p style="color:#ff8a8a;word-break:break-word"></p><button style="margin-top:12px;padding:12px 18px;border:0;border-radius:12px;background:#34E58A;font-weight:700">' + (nl ? 'Herstel en herlaad' : 'Repair and reload') + '</button>';
     d.querySelector('p+p').textContent = String(msg);
     d.querySelector('button').onclick = reset;
     document.body.appendChild(d);
   }
-  window.addEventListener('error', function (e) { show((e.message || 'Fout') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
-  window.addEventListener('unhandledrejection', function (e) { show('Fout: ' + (e.reason && e.reason.message || e.reason)); });
-  setTimeout(function () { if (!document.querySelector('.sheet')) show('Na 6 seconden is er nog niets getoond.'); }, 6000);
+  function later(msg) { setTimeout(function () { show(msg); }, 1500); }
+  window.addEventListener('error', function (e) { later((e.message || 'Error') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
+  window.addEventListener('unhandledrejection', function (e) { later(e.reason && e.reason.message || e.reason); });
+  setTimeout(function () { show(nl ? 'Het laden duurt te lang. Controleer je internet.' : 'Loading takes too long. Check your internet.'); }, 12000);
 })();
 </script>
 <script type="module" src="/src/main.tsx"></script></body>

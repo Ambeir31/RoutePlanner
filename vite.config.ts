@@ -8,9 +8,11 @@ export default defineConfig({
     preact(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: { navigateFallbackDenylist: [/^\/api/] },
       manifest: {
         name: 'RoutePlanner', short_name: 'Routes', display: 'standalone',
-        background_color: '#0b0b0e', theme_color: '#0b0b0e', start_url: '/',
+        background_color: '#0a0a0c', theme_color: '#0a0a0c', start_url: '/', id: '/', lang: 'nl', orientation: 'portrait',
+        description: 'Maakt loop-, wandel- en fietsroutes op maat.',
         icons: [
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

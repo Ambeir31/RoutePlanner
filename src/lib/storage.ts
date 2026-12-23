@@ -1,21 +1,43 @@
-import type { Route, Sport } from './types';
+import { DEFAULT_SPEED } from './pace';
+import type { Mode, Route, Sport } from './types';
+
 export interface Settings {
   lang: 'nl' | 'en'; map: 'dark' | 'light'; accent: string; speed: Record<Sport, number>;
   intervalsId: string; intervalsKey: string;
 }
 export const ACCENTS = ['#34E58A', '#E83E9C', '#2EC4FF', '#FF9F1C', '#FFE14D', '#B388FF'];
 const DEF: Settings = {
-  lang: 'nl', map: 'dark', accent: ACCENTS[0], speed: { run: 10.9, walk: 5, road: 25, gravel: 18 },
+  lang: 'nl', map: 'dark', accent: ACCENTS[0], speed: DEFAULT_SPEED,
   intervalsId: '', intervalsKey: '',
 };
+const read = (k: string) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode or full */ } };
+
 export const loadSettings = (): Settings => {
-  try {
-    const raw = JSON.parse(localStorage.getItem('settings') || '{}');
-    if ((raw.v ?? 1) < 2) { delete raw.accent; raw.v = 2; } // new default colour (green) for existing installs
-    return { ...DEF, ...raw };
-  } catch { return DEF; }
+  const raw = read('settings');
+  // First visit: follow the language of the phone.
+  if (!raw) return { ...DEF, lang: /^nl/i.test(globalThis.navigator?.language ?? 'nl') ? 'nl' : 'en' };
+  if ((raw.v ?? 1) < 2) delete raw.accent; // new default colour (green) for existing installs
+  const speed = { ...DEF.speed };
+  for (const k of Object.keys(speed) as Sport[]) { const v = Number(raw.speed?.[k]); if (v >= 1 && v <= 70) speed[k] = v; }
+  return { ...DEF, ...raw, speed };
 };
-export const saveSettings = (s: Settings) => localStorage.setItem('settings', JSON.stringify({ ...s, v: 2 }));
+export const saveSettings = (s: Settings) => write('settings', { ...s, v: 2 });
+
+/** Remembered choices from the main screen (sport, mode, distance, switches). */
+export interface Prefs { sport: Sport; mode: Mode; byTime: boolean; amountText: string; avoidBusy: boolean; paved: boolean; unpaved: boolean }
+export const DEFAULT_PREFS: Prefs = { sport: 'run', mode: 'loop', byTime: false, amountText: '5', avoidBusy: true, paved: false, unpaved: false };
+export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read('prefs') });
+export const savePrefs = (p: Prefs) => write('prefs', p);
+
+/** Last known position, so the map opens where you are instead of in another city. */
+export const loadPos = (): [number, number] | undefined => read('pos') ?? undefined;
+export const savePos = (p: [number, number]) => write('pos', p);
+
+/** The last generated routes survive the phone closing the app in the background (kept for 12 hours). */
+export interface Last { routes: Route[]; sel: number; sport: Sport; mode: Mode; at: number }
+export const loadLast = (): Last | null => { const l = read('last') as Last | null; return l?.routes?.length && Date.now() - l.at < 12 * 36e5 ? l : null; };
+export const saveLast = (l: Omit<Last, 'at'>) => write('last', { ...l, at: Date.now() });
 
 export interface SavedRoute { id: string; name: string; sport: Sport; savedAt: number; route: Route }
 const open = () => new Promise<IDBDatabase>((res, rej) => {
@@ -23,21 +45,12 @@ const open = () => new Promise<IDBDatabase>((res, rej) => {
   r.onupgradeneeded = () => { r.result.createObjectStore('routes', { keyPath: 'id' }); r.result.createObjectStore('places', { keyPath: 'id' }); };
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 });
-const tx = async <T,>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>) => {
+const tx = async <T,>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>) => {
   const db = await open();
-  return new Promise<T>((res, rej) => { const q = fn(db.transaction(store, mode).objectStore(store)); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  try {
+    return await new Promise<T>((res, rej) => { const q = fn(db.transaction('routes', mode).objectStore('routes')); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  } finally { db.close(); }
 };
-export const saveRoute = (r: SavedRoute) => tx('routes', 'readwrite', (s) => s.put(r));
-export const listRoutes = () => tx<SavedRoute[]>('routes', 'readonly', (s) => s.getAll()).then((a) => a.sort((x, y) => y.savedAt - x.savedAt));
-export const deleteRoute = (id: string) => tx('routes', 'readwrite', (s) => s.delete(id));
-export interface Place { id: string; name: string; lon: number; lat: number }
-export const savePlace = (p: Place) => tx('places', 'readwrite', (s) => s.put(p));
-export const listPlaces = () => tx<Place[]>('places', 'readonly', (s) => s.getAll());
-
-/** Remembered choices from the main screen (sport, mode, distance, switches). */
-export interface Prefs { sport: Sport; mode: 'loop' | 'ab'; byTime: boolean; amountText: string; avoidBusy: boolean; paved: boolean; unpaved: boolean }
-export const DEFAULT_PREFS: Prefs = { sport: 'run', mode: 'loop', byTime: false, amountText: '5', avoidBusy: true, paved: false, unpaved: false };
-export const loadPrefs = (): Prefs => {
-  try { return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('prefs') || '{}') }; } catch { return DEFAULT_PREFS; }
-};
-export const savePrefs = (p: Prefs) => { try { localStorage.setItem('prefs', JSON.stringify(p)); } catch { /* private mode */ } };
+export const saveRoute = (r: SavedRoute) => tx('readwrite', (s) => s.put(r));
+export const listRoutes = () => tx<SavedRoute[]>('readonly', (s) => s.getAll()).then((a) => a.sort((x, y) => y.savedAt - x.savedAt)).catch(() => [] as SavedRoute[]);
+export const deleteRoute = (id: string) => tx('readwrite', (s) => s.delete(id)).catch(() => {});

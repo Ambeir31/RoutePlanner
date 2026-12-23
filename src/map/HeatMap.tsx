@@ -4,20 +4,20 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { Route } from '../lib/types';
 import { DEFAULT_CENTER, STYLES } from './style';
 
-/** All sent routes drawn as translucent glowing lines: streets you use often light up brighter. */
+/** All sent routes as translucent glowing lines: one layer per route, so streets you use often really light up brighter. */
 export function HeatMap({ routes, accent, style }: { routes: Route[]; accent: string; style: 'dark' | 'light' }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const m = new maplibregl.Map({ container: box.current!, style: STYLES[style], center: DEFAULT_CENTER, zoom: 11, attributionControl: false });
-    m.on('load', () => {
-      const features = routes.map((r) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.coords.map((c) => [c[0], c[1]]) } }));
-      m.addSource('heat', { type: 'geojson', data: { type: 'FeatureCollection', features } as any });
-      m.addLayer({ id: 'heat-glow', type: 'line', source: 'heat', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': accent, 'line-width': 9, 'line-opacity': 0.12, 'line-blur': 5 } });
-      m.addLayer({ id: 'heat-core', type: 'line', source: 'heat', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': accent, 'line-width': 3, 'line-opacity': 0.35 } });
-      const b = new maplibregl.LngLatBounds();
-      routes.forEach((r) => r.coords.forEach((c) => b.extend([c[0], c[1]])));
-      if (!b.isEmpty()) m.fitBounds(b, { padding: 50, duration: 0, maxZoom: 15 });
-    });
+    const b = new maplibregl.LngLatBounds();
+    routes.forEach((r) => r.coords.forEach((c) => b.extend([c[0], c[1]])));
+    const m = new maplibregl.Map({ container: box.current!, style: STYLES[style], attributionControl: false, dragRotate: false, touchPitch: false, ...(b.isEmpty() ? { center: DEFAULT_CENTER, zoom: 8 } : { bounds: b, fitBoundsOptions: { padding: 40, maxZoom: 15 } }) });
+    m.touchZoomRotate.disableRotation();
+    m.on('load', () => routes.slice(0, 80).forEach((r, i) => {
+      const id = `h${i}`, layout = { 'line-cap': 'round', 'line-join': 'round' } as const;
+      m.addSource(id, { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.coords.map((c) => [c[0], c[1]]) } } as any });
+      m.addLayer({ id: id + 'g', type: 'line', source: id, layout, paint: { 'line-color': accent, 'line-width': 10, 'line-opacity': 0.1, 'line-blur': 6 } });
+      m.addLayer({ id, type: 'line', source: id, layout, paint: { 'line-color': accent, 'line-width': 3.5, 'line-opacity': 0.35 } });
+    }));
     return () => m.remove();
   }, []);
   return <div ref={box} class="heat" />;

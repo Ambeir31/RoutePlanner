@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toGpx } from '../src/lib/gpx';
 import { kmFor, minutesFor } from '../src/lib/pace';
-import { overlap } from '../src/lib/geo';
 import { penalty, scoreEdges } from '../worker/src/score';
 import { decode } from '../worker/src/valhalla';
 import nl from '../src/i18n/nl.json';
@@ -18,7 +17,6 @@ describe('core', () => {
     expect(g).toContain('Test &lt;&amp;&gt;');
   });
   it('converts time and distance', () => { expect(kmFor(60, 10)).toBe(10); expect(minutesFor(5, 10)).toBe(30); });
-  it('computes overlap', () => { expect(overlap(route.coords, route.coords)).toBe(1); expect(overlap(route.coords, [[0, 0]])).toBe(0); });
   it('scores busy roads lower', () => {
     const mk = (rc: string, use: string) => scoreEdges([{ length: 1, road_class: rc, use, surface: 'paved_smooth' }], 1000, 2);
     const busy = mk('primary', 'road'), calm = mk('service_other', 'footway');
@@ -64,4 +62,34 @@ describe('prefs', () => {
     savePrefs({ ...DEFAULT_PREFS, unpaved: true, avoidBusy: false, sport: 'gravel', amountText: '12' });
     expect(loadPrefs()).toMatchObject({ unpaved: true, avoidBusy: false, sport: 'gravel', amountText: '12', paved: false });
   });
+});
+
+import { pathLength, trimSpurs } from '../worker/src/loop';
+import { climb } from '../worker/src/valhalla';
+import { badSpot } from '../worker/src/score';
+import { fmtDuration, fmtPace, num, parseNum } from '../src/lib/pace';
+describe('route clean-up', () => {
+  const a = [4, 51], b = [4.001, 51], c = [4.002, 51], x = [4.001, 51.001], y = [4.001, 51.002];
+  it('removes a dead-end detour, however deep', () => {
+    expect(trimSpurs([a, b, x, y, x, b, c])).toEqual([a, b, c]);
+    expect(pathLength(trimSpurs([a, b, x, y, x, b, c]))).toBeCloseTo(pathLength([a, b, c]), 5);
+  });
+  it('leaves a normal loop alone', () => { expect(trimSpurs([a, b, y, a])).toEqual([a, b, y, a]); });
+  it('ignores elevation noise but counts real hills', () => {
+    expect(climb([10, 12, 10, 12, 11, 13])).toBe(0);
+    expect(climb([10, 30, 10, 40])).toBe(50);
+    expect(climb([50, 10])).toBe(0);
+  });
+  it('prefers waypoints that fit the filters', () => {
+    const road = { at: [0, 0] as [number, number], surface: 'paved_smooth', use: 'road', road: 'secondary', away: 0 }, path = { ...road, surface: 'dirt', use: 'track', road: 'service_other' };
+    expect(badSpot(path, { avoidBusy: true, surface: 'unpaved' })).toBeLessThan(badSpot(road, { avoidBusy: true, surface: 'unpaved' }));
+    expect(badSpot({ ...road, road: 'residential' }, { avoidBusy: true, surface: 'paved' })).toBeLessThan(badSpot(path, { avoidBusy: true, surface: 'paved' }));
+  });
+});
+describe('numbers', () => {
+  it('reads and writes both decimal signs', () => {
+    expect(parseNum('5,5')).toBe(5.5); expect(parseNum('5.5')).toBe(5.5); expect(parseNum('5..5')).toBe(0); expect(parseNum('')).toBe(0); expect(parseNum('-3')).toBe(0);
+    expect(num(5.12, 'nl')).toBe('5,1'); expect(num(5.12, 'en')).toBe('5.1');
+  });
+  it('formats time and pace', () => { expect(fmtDuration(59.7, 'nl')).toBe('1u00'); expect(fmtDuration(75, 'en')).toBe('1h15'); expect(fmtPace(12)).toBe('5:00'); });
 });

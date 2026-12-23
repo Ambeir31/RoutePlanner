@@ -8,12 +8,10 @@ import locate from '@phosphor-icons/core/assets/regular/crosshair-simple.svg?raw
 import saved from '@phosphor-icons/core/assets/regular/clock-counter-clockwise.svg?raw';
 import settings from '@phosphor-icons/core/assets/regular/sliders-horizontal.svg?raw';
 import refresh from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
-import save from '@phosphor-icons/core/assets/regular/heart.svg?raw';
-import download from '@phosphor-icons/core/assets/regular/file-arrow-down.svg?raw';
 import garmin from '@phosphor-icons/core/assets/regular/watch.svg?raw';
+import pin from '@phosphor-icons/core/assets/regular/map-pin.svg?raw';
 import close from '@phosphor-icons/core/assets/regular/x.svg?raw';
 import trash from '@phosphor-icons/core/assets/regular/trash.svg?raw';
-import up from '@phosphor-icons/core/assets/regular/caret-up.svg?raw';
 import down from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
 
 // Phosphor "regular" icons, inlined as raw SVG so they inherit the text colour.
@@ -29,12 +27,10 @@ export const icons = {
   saved: I(saved),
   settings: I(settings),
   refresh: I(refresh),
-  save: I(save),
   garmin: I(garmin),
-  download: I(download),
+  pin: I(pin),
   close: I(close),
   trash: I(trash),
-  up: I(up),
   down: I(down),
 };
 export type IconName = keyof typeof icons;
