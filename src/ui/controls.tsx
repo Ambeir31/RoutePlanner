@@ -42,3 +42,6 @@ export function Select<T extends string>({ value, options, onChange, label }: { 
     {open && <div class="sel-list">{options.map((x) => <button key={x.v} class={x.v === value ? 'on' : ''} onClick={() => { onChange(x.v); setOpen(false); }}>{x.l}{x.v === value && <b>✓</b>}</button>)}</div>}
   </div>;
 }
+
+/** Source credit that OpenStreetMap and CARTO require to be visible on every map. */
+export const Credit = () => <div class="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>;

@@ -60,6 +60,7 @@ export function SettingsPage({ st, setSt, t, close }: { st: S; setSt: (f: (s: S)
       {msg && <p class={msg.ok ? 'ok' : 'bad'} role="status" key={msg.text}>{msg.text}</p>}
       <p class="note">{t('ivPrivacy')}</p>
     </div>
+    <details class="group fold-text"><summary>{t('privacy')}<i>{icons.down}</i></summary>{(['pv1', 'pv2', 'pv3', 'pv4', 'pv5'] as const).map((k) => <p key={k}>{t(k)}</p>)}</details>
     <p class="note foot">{t('credits')}<br />Build {__BUILD__}</p>
   </Page>;
 }

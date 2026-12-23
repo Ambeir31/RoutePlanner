@@ -72,7 +72,7 @@
  "ivTitle": "Speeds from intervals.icu",
  "ivStep1": "1. Open intervals.icu, log in and find \"Developer Settings\" on the Settings page. Create an API key there.",
  "ivStep2": "2. Paste the key below and fetch your speeds.",
- "ivPrivacy": "Your key is stored on this device only and is used just to fetch your speeds.",
+ "ivPrivacy": "Your key is stored on this device only. It passes through the app's server to intervals.icu to fetch your speeds, and the app does not keep it there.",
  "ivBtn": "Fetch my speeds",
  "iv_nokey": "Enter your API key first.",
  "iv_auth": "The API key or Athlete ID is not correct.",
@@ -82,5 +82,11 @@
  "ivDone": "Updated",
  "ivActs": "activities",
  "ivOpen": "Open intervals.icu",
- "credits": "Map © OpenStreetMap contributors, © CARTO. Routes: Valhalla (FOSSGIS) and OSRM. Search: Photon and Nominatim."
+ "credits": "Map © OpenStreetMap contributors, © CARTO. Routes: Valhalla (FOSSGIS) and OSRM. Search: Photon and Nominatim.",
+ "privacy": "Privacy",
+ "pv1": "No account, no ads and no tracking.",
+ "pv2": "Your location is only used to show your start place, search nearby places and create routes. The app does not store it on a server.",
+ "pv3": "To do this, the app sends your start point, destination, route or search through its own server (Cloudflare) to services of OpenStreetMap, FOSSGIS and Komoot. The map comes straight from CARTO, which then sees your IP address and the area you view. Each of these services has its own privacy rules.",
+ "pv4": "Your settings, last location, last routes and history are only on this device. They are gone when you remove the app from your home screen or clear the website data.",
+ "pv5": "You can turn off location access at any time in your phone settings and search for a start place instead."
 }

@@ -2,6 +2,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef } from 'preact/hooks';
 import type { Route } from '../lib/types';
+import { Credit } from '../ui/controls';
 import { DEFAULT_CENTER, STYLES } from './style';
 
 /** All sent routes as translucent glowing lines: one layer per route, so streets you use often really light up brighter. */
@@ -20,5 +21,5 @@ export function HeatMap({ routes, accent, style }: { routes: Route[]; accent: st
     }));
     return () => m.remove();
   }, []);
-  return <div ref={box} class="heat" />;
+  return <div class="heat"><div ref={box} class="fill" /><Credit /></div>;
 }

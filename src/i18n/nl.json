@@ -72,7 +72,7 @@
  "ivTitle": "Snelheden uit intervals.icu",
  "ivStep1": "1. Open intervals.icu, log in en ga op de pagina Settings naar \"Developer Settings\". Maak daar een API-sleutel.",
  "ivStep2": "2. Plak de sleutel hieronder en haal je snelheden op.",
- "ivPrivacy": "Je sleutel wordt alleen op dit toestel bewaard en enkel gebruikt om je snelheden op te halen.",
+ "ivPrivacy": "Je sleutel wordt alleen op dit toestel bewaard. Hij gaat via de server van de app naar intervals.icu om je snelheden op te halen, en wordt daar niet bewaard door de app.",
  "ivBtn": "Haal mijn snelheden op",
  "iv_nokey": "Vul eerst je API-sleutel in.",
  "iv_auth": "De API-sleutel of het Athlete-ID klopt niet.",
@@ -82,5 +82,11 @@
  "ivDone": "Bijgewerkt",
  "ivActs": "activiteiten",
  "ivOpen": "Open intervals.icu",
- "credits": "Kaart © OpenStreetMap-bijdragers, © CARTO. Routes: Valhalla (FOSSGIS) en OSRM. Zoeken: Photon en Nominatim."
+ "credits": "Kaart © OpenStreetMap-bijdragers, © CARTO. Routes: Valhalla (FOSSGIS) en OSRM. Zoeken: Photon en Nominatim.",
+ "privacy": "Privacy",
+ "pv1": "Geen account, geen reclame en geen tracking.",
+ "pv2": "Je locatie wordt alleen gebruikt om je startplaats te tonen, plaatsen in de buurt te zoeken en routes te maken. De app bewaart ze niet op een server.",
+ "pv3": "Om dat te kunnen doen, stuurt de app je startpunt, bestemming, route of zoekopdracht via haar eigen server (Cloudflare) naar diensten van OpenStreetMap, FOSSGIS en Komoot. De kaart komt rechtstreeks van CARTO, dat daarbij je IP-adres en het bekeken gebied ziet. Die diensten hebben elk hun eigen privacyregels.",
+ "pv4": "Je instellingen, laatste locatie, laatste routes en geschiedenis staan alleen op dit toestel. Verwijder je de app van je beginscherm, of wis je de websitegegevens, dan zijn ze weg.",
+ "pv5": "Je kunt de toegang tot je locatie altijd uitzetten in de instellingen van je telefoon. Je zoekt dan zelf een startplaats."
 }

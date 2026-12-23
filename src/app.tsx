@@ -7,7 +7,7 @@ import { fmtDuration, kmFor, minutesFor, num, parseNum } from './lib/pace';
 import { loadLast, loadPos, loadPrefs, loadSettings, saveLast, savePos, savePrefs, saveRoute, saveSettings, type Settings } from './lib/storage';
 import type { Mode, Route, Sport, Surface } from './lib/types';
 import { MapView } from './map/MapView';
-import { Ic, Toggle } from './ui/controls';
+import { Credit, Ic, Toggle } from './ui/controls';
 import { Elevation } from './ui/Elevation';
 import { HistoryPage } from './ui/History';
 import { icons } from './ui/icons';
@@ -249,6 +249,7 @@ export function App() {
     {hint && <div class="hint" role="status" style={`bottom:${size.sheet + 14}px`}>{hint}</div>}
 
     <main class="glass sheet" ref={sheet} style={kb ? `bottom:${kb + 8}px` : ''}>
+      <Credit />
       <Fold open={open} setOpen={setOpen} label={t(open ? 'collapse' : 'expand')}>
         <div class="seg">{SPORTS.map((s) => <Ic key={s} n={s} on={sport === s} tip={t(s)} onTip={say} onClick={() => setSport(s)} />)}</div>
         <div class="row2">
