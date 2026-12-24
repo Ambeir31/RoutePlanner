@@ -34,6 +34,7 @@ export function badSpot(s: Spot, p: { avoidBusy: boolean; surface: string }): nu
   let x = Math.min(1, s.away / 500);
   if (['driveway', 'parking_aisle', 'alley', 'steps', 'ferry', 'drive_through'].includes(s.use)) x += 1.5;
   if (BUSY.has(s.road)) x += p.avoidBusy ? 1.2 : 0.3; else if (p.avoidBusy && s.road === 'tertiary') x += 0.4;
+  if (s.deadEnd) x += 1.5;
   const hard = s.surface.startsWith('paved');
   if (p.surface === 'paved' && !hard) x += 1;
   if (p.surface === 'unpaved' && hard) x += 1;

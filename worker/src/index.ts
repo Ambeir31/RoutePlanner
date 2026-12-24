@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { badSpot, penalty, scoreEdges } from './score';
-import { gridKey, offset, selfOverlap, triangle } from './loop';
-import { costing, pool, vattributes, vheights, vlocate, vroute, type Ctx, type LL, type VPath } from './valhalla';
+import { away, gridKey, offset, selfOverlap, triangle } from './loop';
+import { costing, pool, vattributes, vheights, vlocate, vmatrix, vroute, type Ctx, type LL, type VPath } from './valhalla';
 
 type Env = { ASSETS: Fetcher };
 const app = new Hono<{ Bindings: Env }>();
@@ -41,39 +41,64 @@ async function generate(c: Context) {
   let target = dist;
 
   if (loop) {
-    // Five points (four for long rides, which cost more computing time) on a ring around the start; each neighbouring pair forms a triangle (= one candidate route).
-    // First look up what kind of road lies at many spots around that ring, then pass through the ones that fit the filters.
-    const N = dist > 40000 ? 4 : 5, step = 360 / N, r0 = dist / (2 + 2 * Math.sin(Math.PI / N)) / 1.3, turn = (round * 29) % step;
+    // A loop runs home -> spot a -> spot b -> home. Choose the spots so that the real road distance fits before asking for routes.
+    // 1. Look at what kind of road lies at many places around the start (fewer for long rides, which cost more computing time).
+    const N = dist > 40000 || q.light ? 4 : 5, step = 360 / N, turn = (round * 29) % step;
     const SCALES = [0.55, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35];
-    const samples = Array.from({ length: N }, (_, i) => i).flatMap((i) => SCALES.map((k, n) => ({ i, k, p: offset(start, turn + i * step + [-9, 9, 0][n % 3], r0 * k) })));
-    const spots = await vlocate(samples.map((x) => x.p), cs);
-    const point = (i: number, k: number): LL => {
-      let best: LL = offset(start, turn + i * step, r0 * k), cost = Infinity;
-      samples.forEach((x, n) => {
-        const sp = spots[n]; if (x.i !== i || !sp) return;
-        const v = (Math.abs(x.k - k) / k) * 5 + badSpot(sp, { avoidBusy: !!q.avoidBusy, surface: q.surface ?? 'any' });
-        if (v < cost) { cost = v; best = sp.at; }
-      });
-      return best;
+    const samples = Array.from({ length: N * SCALES.length }, (_, n) => ({ dir: Math.floor(n / SCALES.length), p: offset(start, turn + Math.floor(n / SCALES.length) * step + [-9, 9, 0][n % 3], (dist / 4.1) * SCALES[n % SCALES.length]) }));
+    const want = { avoidBusy: !!q.avoidBusy, surface: q.surface ?? 'any' };
+    const spots = (await vlocate(samples.map((x) => x.p), cs)).map((s, n) => ({ dir: samples[n].dir, at: s?.at ?? samples[n].p, bad: s ? badSpot(s, want) : 2 }));
+    // 2. Per direction keep two spots: one that fits exactly, and one further out because loops turn out shorter once dead ends are cut off.
+    const home = (await vmatrix([start], spots.map((s) => s.at), cs))[0];
+    const near = (dir: number, d: number, not = -1) => spots.reduce((best, s, n) => {
+      const v = (Math.abs(home[n] - d) / d) * 5 + s.bad;
+      return s.dir === dir && n !== not && v < best.v ? { n, v } : best;
+    }, { n: -1, v: Infinity }).n;
+    const keep = Array.from({ length: N }, (_, dir) => { const a = near(dir, dist / 3.18); return [a, near(dir, dist / 2.75, a)]; }).flat();
+    const between = await vmatrix(keep.map((n) => spots[n].at), keep.map((n) => spots[n].at), cs);
+    // 3. Every pair of spots in neighbouring directions is a possible loop with a known length. (Opposite spots lead past home again.)
+    const pairs = keep.flatMap((a, i) => keep.flatMap((b, j) => {
+      if ((spots[a].dir + 1) % N !== spots[b].dir) return [];
+      // Flat triangle = one leg is almost as long as the other two together: that means going back the way you came.
+      const legs = [home[a], between[i][j], home[b]], len = legs[0] + legs[1] + legs[2], flat = Math.max(...legs) / (len - Math.max(...legs));
+      return [{ a, b, dirs: `${spots[a].dir}${spots[b].dir}`, len, bad: (spots[a].bad + spots[b].bad) / 2 + Math.max(0, flat - 0.65) * 8, v: 0 }];
+    }));
+    /** Length lost per spot when its dead end or side trip is cut off (or gained, when you cannot turn around there): a guess at first, measured after the first attempt. */
+    const lost = new Map<number, number>(), loss = (n: number) => lost.get(n) ?? dist * 0.03;
+    const rank = () => { pairs.forEach((x) => { x.v = (Math.abs(x.len - loss(x.a) - loss(x.b) - dist) / dist) * 14 + x.bad; }); pairs.sort((x, y) => x.v - y.v); };
+    rank();
+    interface Loop { path: VPath; off: number; twice: number }
+    const loops: Loop[] = [], poor = new Set<number>(), usedDirs = new Map<string, number>();
+    const next = (count: number) => { // the best pairs that are left, spread over the directions
+      const out: typeof pairs = [];
+      for (const most of [1, 2, 9]) for (const x of pairs) {
+        if (out.length >= count) return out;
+        if (out.includes(x) || poor.has(x.a) || poor.has(x.b) || (usedDirs.get(x.dirs) ?? 0) >= most) continue;
+        out.push(x); usedDirs.set(x.dirs, (usedDirs.get(x.dirs) ?? 0) + 1);
+      }
+      return out;
     };
-    const dirs = Array.from({ length: N }, (_, i) => i).map((i) => ({ i, k: 1, best: null as VPath | null }));
-    const off = (p: VPath | null) => (p ? Math.abs(p.distance - dist) / dist : 9);
-    for (let pass = 0; pass < 3; pass++) {
-      // Resize only as many as we need: the free server slows down after a burst of requests.
-      const todo = dirs.filter((d) => off(d.best) > 0.05).sort((a, b) => off(a.best) - off(b.best));
-      const good = N - todo.length;
-      const want = pass === 2 || N === 4 ? 3 : 4;
-      if (good >= want) break;
-      if (pass) todo.length = Math.min(todo.length, want - good);
-      await pool(todo.map((d) => async () => {
-        // The last correction ignores the kind of road: by then the right length matters more.
-        const pts = pass === 2 ? [offset(start, turn + d.i * step, r0 * d.k), offset(start, turn + (d.i + 1) * step, r0 * d.k)] : [point(d.i, d.k), point((d.i + 1) % N, d.k)];
-        const p = await vroute([start, ...pts, start], cs, ctx);
-        if (p) { if (off(p) < off(d.best)) d.best = p; d.k = Math.min(1.6, Math.max(0.4, d.k * (dist / p.distance))); }
+    for (let pass = 0; pass < (q.light ? 1 : 3); pass++) {
+      // Road used twice counts as a fault, except what every route needs (you live in a dead-end street).
+      const needed = Math.min(1, ...loops.map((l) => l.twice));
+      const good = loops.filter((l) => l.off <= 0.07 && l.twice - needed <= 0.05).length;
+      const todo = pass === 0 ? next(N) : good >= 4 || (good === 3 && (pass === 2 || N === 4)) ? [] : next(4 - good);
+      if (!todo.length) break;
+      todo.forEach((x) => pairs.splice(pairs.indexOf(x), 1));
+      await pool(todo.map((x) => async () => {
+        const path = await vroute([start, spots[x.a].at, spots[x.b].at, start], cs, ctx);
+        if (!path) return;
+        const l = { path, off: Math.abs(path.distance - dist) / dist, twice: path.twice };
+        loops.push(l);
+        const gone = x.len - path.distance, da = away(spots[x.a].at, path.coords), db = away(spots[x.b].at, path.coords);
+        const part = da + db > 60 ? da / (da + db) : 0.5; // a spot that is no longer on the route is the one that was cut off
+        lost.set(x.a, gone * part); lost.set(x.b, gone * (1 - part));
+        if (l.twice > 0.15) { poor.add(x.a); poor.add(x.b); } // these spots force you back over the same road
       }), N);
-      if (dirs.every((d) => !d.best)) break; // no roads here, or the service is down
+      if (!loops.length) break; // no roads here, or the service is down
+      rank();
     }
-    found = dirs.map((d) => d.best);
+    found = loops.map((l) => l.path);
   } else {
     const end = q.end as LL, dx = end[0] - start[0], dy = end[1] - start[1];
     if (Math.hypot(dx * 70, dy * 111) > 200) return c.json({ routes: [], error: 'far' });
@@ -87,8 +112,8 @@ async function generate(c: Context) {
   const seen = new Set<string>(Array.isArray(q.exclude) ? q.exclude : []);
   const base = found.filter((p): p is VPath => !!p).map((p) => {
     const dev = Math.abs(p.distance - target) / target;
-    return { p, h: hash(p), cells: cells(p), pre: loop ? dev * 14 + (dev > 0.1 ? 3 : 0) + selfOverlap(p.coords) * 6 : dev * 3 };
-  }).filter((x) => !seen.has(x.h)).sort((a, b) => a.pre - b.pre).slice(0, q.distanceKm > 40 ? 3 : 4);
+    return { p, h: hash(p), cells: cells(p), pre: loop ? dev * 14 + (dev > 0.1 ? 3 : 0) + (dist > 40000 ? 0 : selfOverlap(p.coords) * 3) + p.twice * 12 : dev * 3 };
+  }).filter((x) => !seen.has(x.h)).sort((a, b) => a.pre - b.pre).slice(0, q.distanceKm > 40 || q.light ? 3 : 4);
 
   // Real surface and road-class data for every candidate, so the filters decide which three you get.
   const attrs = await pool(base.map((x) => () => vattributes(x.p.coords, cs)), 6);

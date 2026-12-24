@@ -64,24 +64,24 @@ describe('prefs', () => {
   });
 });
 
-import { pathLength, trimSpurs } from '../worker/src/loop';
+import { tidyRoute } from '../worker/src/loop';
 import { climb } from '../worker/src/valhalla';
 import { badSpot } from '../worker/src/score';
 import { fmtDuration, fmtPace, num, parseNum } from '../src/lib/pace';
 describe('route clean-up', () => {
   const a = [4, 51], b = [4.001, 51], c = [4.002, 51], x = [4.001, 51.001], y = [4.001, 51.002];
   it('removes a dead-end detour, however deep', () => {
-    expect(trimSpurs([a, b, x, y, x, b, c])).toEqual([a, b, c]);
-    expect(pathLength(trimSpurs([a, b, x, y, x, b, c]))).toBeCloseTo(pathLength([a, b, c]), 5);
+    const r = tidyRoute([a, b, x, y, x, b, c]); expect(r.coords).toEqual([a, b, c]);
+    expect(r.distance).toBeCloseTo(tidyRoute([a, b, c]).distance, 5);
   });
-  it('leaves a normal loop alone', () => { expect(trimSpurs([a, b, y, a])).toEqual([a, b, y, a]); });
+  it('leaves a normal loop alone', () => { expect(tidyRoute([a, b, y, a]).coords).toEqual([a, b, y, a]); });
   it('ignores elevation noise but counts real hills', () => {
     expect(climb([10, 12, 10, 12, 11, 13])).toBe(0);
     expect(climb([10, 30, 10, 40])).toBe(50);
     expect(climb([50, 10])).toBe(0);
   });
   it('prefers waypoints that fit the filters', () => {
-    const road = { at: [0, 0] as [number, number], surface: 'paved_smooth', use: 'road', road: 'secondary', away: 0 }, path = { ...road, surface: 'dirt', use: 'track', road: 'service_other' };
+    const road = { at: [0, 0] as [number, number], surface: 'paved_smooth', use: 'road', road: 'secondary', away: 0, deadEnd: false }, path = { ...road, surface: 'dirt', use: 'track', road: 'service_other' };
     expect(badSpot(path, { avoidBusy: true, surface: 'unpaved' })).toBeLessThan(badSpot(road, { avoidBusy: true, surface: 'unpaved' }));
     expect(badSpot({ ...road, road: 'residential' }, { avoidBusy: true, surface: 'paved' })).toBeLessThan(badSpot(path, { avoidBusy: true, surface: 'paved' }));
   });
@@ -92,4 +92,16 @@ describe('numbers', () => {
     expect(num(5.12, 'nl')).toBe('5,1'); expect(num(5.12, 'en')).toBe('5.1');
   });
   it('formats time and pace', () => { expect(fmtDuration(59.7, 'nl')).toBe('1u00'); expect(fmtDuration(75, 'en')).toBe('1h15'); expect(fmtPace(12)).toBe('5:00'); });
+});
+
+describe('same road twice', () => {
+  const p = (x: number, y: number) => [4 + x / 1000, 51 + y / 1000];
+  // big square with a side trip at (5,0): up a road, round a small block, back down that road
+  const square = [p(0, 0), p(5, 0), p(10, 0), p(10, 10), p(0, 10), p(0, 0)];
+  const withTrip = [p(0, 0), p(5, 0), p(5, -1), p(5, -2), p(6, -3), p(4, -3), p(5, -2), p(5, -1), p(5, 0), p(10, 0), p(10, 10), p(0, 10), p(0, 0)];
+  it('cuts a side trip and keeps the rest', () => { expect(tidyRoute(withTrip, 0).twice).toBeGreaterThan(0.03); const r = tidyRoute(withTrip); expect(r.coords).toEqual(square); expect(r.twice).toBe(0); expect(r.distance).toBeCloseTo(tidyRoute(square).distance, 5); });
+  it('keeps the dead-end street you live in', () => {
+    const home = [p(0, -3), p(0, 0), p(5, 0), p(10, 0), p(10, 10), p(0, 10), p(0, 0), p(0, -3)];
+    const r = tidyRoute(home); expect(r.coords).toEqual(home); expect(r.twice).toBeGreaterThan(0.05);
+  });
 });

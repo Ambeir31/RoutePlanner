@@ -21,7 +21,9 @@ async function getJson<T>(url: string, init: RequestInit = {}, ms = 30000): Prom
 const post = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 export async function fetchRoutes(p: RequestParams): Promise<Route[]> {
-  const j = await getJson<{ routes?: Route[]; error?: string }>('/api/routes', post(p));
+  const ask = (light: boolean) => getJson<{ routes?: Route[]; error?: string }>('/api/routes', post({ ...p, light }));
+  // The free server stops a request that takes too much computing time. Then try once more with a simpler search.
+  const j = await ask(false).catch((e) => { if (e.code === 'server') return ask(true); throw e; });
   if (!j.routes?.length) throw new ApiError(j.error ?? 'none');
   return j.routes;
 }

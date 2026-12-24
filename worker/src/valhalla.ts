@@ -1,7 +1,7 @@
 // Free OpenStreetMap routing via the public Valhalla server (no key, fair-use).
-import { metres, pathLength, trimSpurs } from './loop';
+import { metres, tidyRoute, type Tidy } from './loop';
 export type LL = [number, number]; // lon, lat
-export interface VPath { coords: number[][]; distance: number; turns: number }
+export interface VPath extends Tidy { turns: number }
 export interface Edge { length: number; surface?: string; road_class?: string; use?: string }
 
 const V = 'https://valhalla1.openstreetmap.de';
@@ -60,7 +60,7 @@ export type Costing = ReturnType<typeof costing>;
 
 interface RouteResp { trip: { legs: { shape: string; maneuvers: { type: number }[] }[] } }
 /** Drop dead-end detours and measure what is left. */
-const tidy = (raw: number[][], turns: number): VPath => { const coords = trimSpurs(raw); return { coords, distance: pathLength(coords), turns }; };
+const tidy = (raw: number[][], turns: number): VPath => ({ ...tidyRoute(raw), turns });
 
 /** Backup: public OSRM server (routes only, filters not supported) when Valhalla is down or overloaded. */
 async function osrmRoute(points: LL[], c: Costing): Promise<VPath | null> {
@@ -87,16 +87,24 @@ export async function vroute(points: LL[], c: Costing, ctx: Ctx = {}): Promise<V
   return path;
 }
 
-export interface Spot { at: LL; surface: string; use: string; road: string; away: number }
+/** Real road distances in metres from every `from` to every `to` (at most 100 pairs per request); a rough guess where unknown. */
+export async function vmatrix(from: LL[], to: LL[], c: Costing): Promise<number[][]> {
+  const ll = (l: LL[]) => l.map(([lon, lat]) => ({ lon, lat }));
+  const d = await post<{ sources_to_targets?: { distances?: (number | null)[][] } }>('/sources_to_targets', { sources: ll(from), targets: ll(to), ...c, verbose: false, units: 'kilometers' });
+  const m = d?.sources_to_targets?.distances;
+  return from.map((a, i) => to.map((b, j) => { const x = m?.[i]?.[j]; return x == null ? metres(a, b) * 1.3 : x * 1000; }));
+}
+
+export interface Spot { at: LL; surface: string; use: string; road: string; away: number; deadEnd: boolean }
 /** Which road lies nearest to each point, and what kind of road is it? (one request for all points) */
 export async function vlocate(points: LL[], c: Costing): Promise<(Spot | null)[]> {
-  type Hit = { correlated_lon: number; correlated_lat: number; distance?: number; edge?: { classification?: { surface?: string; use?: string; classification?: string } } };
+  type Hit = { correlated_lon: number; correlated_lat: number; distance?: number; edge?: { not_thru?: boolean; classification?: { surface?: string; use?: string; classification?: string } } };
   const d = await post<{ edges?: Hit[] | null }[]>('/locate', { locations: points.map(([lon, lat]) => ({ lon, lat })), costing: c.costing, verbose: true });
   if (!Array.isArray(d)) return points.map(() => null);
   return points.map((p, i) => {
     const e = d[i]?.edges?.[0]; if (!e) return null;
     const k = e.edge?.classification ?? {}, at: LL = [e.correlated_lon, e.correlated_lat];
-    return { at, surface: k.surface ?? '', use: k.use ?? '', road: k.classification ?? '', away: metres(p, at) };
+    return { at, surface: k.surface ?? '', use: k.use ?? '', road: k.classification ?? '', away: metres(p, at), deadEnd: !!e.edge?.not_thru };
   });
 }
 
