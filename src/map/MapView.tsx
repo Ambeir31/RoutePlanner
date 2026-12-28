@@ -14,7 +14,7 @@ interface Props {
   routes: Route[]; selected: number; view: number; accent: string; mapStyle: 'dark' | 'light';
   start?: LL; end?: LL; center?: LL; pad: Pad; cursor?: LL | null;
   fly?: { to: LL } | null;
-  onSelect: (i: number) => void; onFail: () => void;
+  onSelect: (i: number) => void; onFail: () => void; onReady: () => void;
 }
 
 type Pts = readonly (readonly (number | undefined)[])[];
@@ -51,7 +51,7 @@ export function MapView(p: Props) {
     m.touchZoomRotate.disableRotation(); m.keyboard.disableRotation();
     map.current = m;
     let ok = false, tries = 0, timer = 0;
-    m.on('load', () => { ok = true; m.addImage('dir-arrow', arrowImage(), { pixelRatio: 2 }); setReady(true); });
+    m.on('load', () => { ok = true; m.addImage('dir-arrow', arrowImage(), { pixelRatio: 2 }); setReady(true); props.current.onReady(); });
     m.on('error', () => { // the map style did not arrive: say so and keep trying
       if (ok || timer) return;
       if (tries === 0) props.current.onFail();

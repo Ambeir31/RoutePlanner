@@ -10,7 +10,9 @@ import { MapView } from './map/MapView';
 import { Credit, Ic, Toggle } from './ui/controls';
 import { Elevation } from './ui/Elevation';
 import { HistoryPage } from './ui/History';
+import { Finding } from './ui/Finding';
 import { icons } from './ui/icons';
+import { endIntro } from './ui/intro';
 import { SettingsPage, SPORTS } from './ui/Settings';
 import { Fold } from './ui/Sheet';
 
@@ -246,7 +248,7 @@ export function App() {
 
   return (<>
     <MapView key={st.map} mapStyle={st.map} center={useRef(loadPos()).current ?? start} cursor={cursor} routes={routes} view={view} selected={sel} accent={st.accent} start={marks.a} end={marks.b}
-      fly={fly} pad={pad} onSelect={setSel} onFail={() => setErr(t('mapFail'))} />
+      fly={fly} pad={pad} onSelect={setSel} onReady={endIntro} onFail={() => { setErr(t('mapFail')); endIntro(); }} />
     <div class="scrim" />
 
     <div class="top">
@@ -294,18 +296,18 @@ export function App() {
 
       {err ? <div class="err" role="alert" key={err}>{err}</div> : changed && !busy && <div class="stale" key="stale">{t('filtersChanged')}</div>}
 
-      {busy && !routes.length && <div class="mini">{[0, 1, 2].map((i) => <div key={i} class="rc skel" style={`animation-delay:${i * 120}ms`}><span>&nbsp;</span><small>&nbsp;</small></div>)}</div>}
-      {routes.length > 0 && made && <div class={'mini' + (busy ? ' busy' : '')}>{routes.map((r, i) => <button key={r.id} class={'rc' + (i === sel ? ' on' : '')} aria-pressed={i === sel} onClick={() => setSel(i)}>
+      {routes.length > 0 && made && <div class="mini">{routes.map((r, i) => <button key={r.id} class={'rc' + (i === sel ? ' on' : '')} aria-pressed={i === sel} onClick={() => setSel(i)}>
         <span>{routes.length > 1 && r.label} <b>{num(r.distance / 1000, st.lang)}</b> km</span>
         <small>{fmtDuration(minutesFor(r.distance / 1000, st.speed[made.sport]), st.lang)}{r.coords[0][2] != null ? ` · ↑${Math.round(r.ascent)} m` : detailsBusy ? <> · <i class="sh" /></> : ''}</small></button>)}</div>}
 
       <div class="actions">
         {routes.length > 0 && !made?.fromHistory ? <Ic n="refresh" cls="alt" tip={t('more')} onClick={() => run(true)} /> : <span />}
-        <button class="go" disabled={busy} aria-label={t(busy ? 'loading' : 'generateLabel')} onClick={() => run()}>{busy ? <svg class="loader" viewBox="0 0 48 16" aria-hidden="true"><path d="M2 12 C10 12 10 4 18 4 S28 12 34 8 S42 4 46 4" /></svg> : t('generate')}</button>
+        <button class="go" disabled={busy} aria-label={t('generateLabel')} onClick={() => run()}>{t('generate')}</button>
         {routes.length > 0 ? <Ic n="garmin" cls="alt end" tip={t('garmin')} onClick={send} /> : <span />}
       </div>
     </main>
 
+    <Finding show={busy} mode={mode} t={t} detail={`${t(sport)}, ${mode === 'loop' ? `${num(km, st.lang)} km` : qe}`} onStop={() => { job.current++; setBusy(false); }} />
     {panel === 'history' && <HistoryPage st={st} t={t} close={() => setPanel('')} onOpen={openSaved} />}
     {panel === 'settings' && <SettingsPage st={st} setSt={setSt} t={t} close={() => setPanel('')} />}
   </>);

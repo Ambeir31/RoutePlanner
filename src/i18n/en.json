@@ -35,7 +35,7 @@
  "mapStyle": "Map",
  "dark": "Dark",
  "light": "Light",
- "loading": "Finding routes…",
+ "loading": "Finding routes",
  "myLocation": "My location",
  "locating": "Finding your location…",
  "startPh": "Search a start place",
@@ -88,5 +88,7 @@
  "pv2": "Your location is only used to show your start place, search nearby places and create routes. The app does not store it on a server.",
  "pv3": "To do this, the app sends your start point, destination, route or search through its own server (Cloudflare) to services of OpenStreetMap, FOSSGIS and Komoot. The map comes straight from CARTO, which then sees your IP address and the area you view. Each of these services has its own privacy rules.",
  "pv4": "Your settings, last location, last routes and history are only on this device. They are gone when you remove the app from your home screen or clear the website data.",
- "pv5": "You can turn off location access at any time in your phone settings and search for a start place instead."
+ "pv5": "You can turn off location access at any time in your phone settings and search for a start place instead.",
+ "slow": "This is taking a little longer than usual.",
+ "stop": "Stop"
 }

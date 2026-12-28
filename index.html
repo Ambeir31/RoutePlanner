@@ -9,8 +9,39 @@
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
 <title>RoutePlanner</title>
+<style>
+/* Intro: inline, so it is on screen before anything else has loaded. The search screen (ui/Finding.tsx) uses the same look. */
+html{background:#0a0a0c}
+.scene{position:fixed;inset:0;background:#0a0a0c;color:#f4f4f6;overflow:hidden;font-family:-apple-system,system-ui,sans-serif}
+.scene>svg{position:absolute;inset:0;width:100%;height:100%}
+.scene .roads{fill:none;stroke:#1b1b21;stroke-width:3;stroke-linecap:round}
+.scene .way{fill:none;stroke:var(--accent,#34E58A);stroke-width:9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 1.1;stroke-dashoffset:1.02}
+.scene .from{fill:#fff}
+.scene .to{fill:var(--accent,#34E58A);stroke:#fff;stroke-width:4}
+.scene .words{position:absolute;left:28px;right:28px;bottom:calc(env(safe-area-inset-bottom,0px) + 116px)}
+.scene .words b{display:block;font-size:38px;line-height:1.1;font-weight:800;letter-spacing:-.03em}
+#splash{z-index:50;transition:opacity .4s ease-out,transform .4s ease-out}
+#splash.out{opacity:0;transform:scale(1.06);pointer-events:none}
+#splash .way{animation:way 1.25s cubic-bezier(.5,0,.2,1) .15s forwards}
+#splash .to{transform-origin:318px 206px;transform:scale(0);animation:pop .3s cubic-bezier(.2,1.4,.4,1) 1.25s forwards}
+#splash.quick .way,#splash.quick .to{animation-duration:.01s;animation-delay:0s}
+/* shorter phones: lift the drawing clear of the words; lying down: keep it to the right of them */
+@media (min-aspect-ratio:1/2) and (orientation:portrait){.scene>svg{top:-150px;height:calc(100% + 150px)}}
+@media (orientation:landscape){.scene>svg{left:36%;width:64%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 30%);mask-image:linear-gradient(90deg,transparent,#000 30%)}}
+@keyframes way{to{stroke-dashoffset:0}}
+@keyframes pop{to{transform:none}}
+@media (prefers-reduced-motion:reduce){#splash .way,#splash .to{animation-duration:.01s;animation-delay:0s}#splash.out{transform:none}}
+</style>
 </head>
-<body><div id="app"></div>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="roads" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice"><path stroke-width="7" d="M-10 96C90 120 150 210 262 214S356 160 400 150M-10 690C70 640 120 640 176 560S250 420 400 402M96 -10C110 120 60 250 88 380S180 560 150 854"/><path d="M-10 250C60 262 150 300 214 288S320 262 400 280M214 -10C206 90 262 130 262 214S214 330 236 430 330 600 322 854M-10 470C40 452 70 420 88 380M322 -10C330 60 300 150 316 206S370 330 350 412M-10 560C70 548 120 600 176 560M176 560C230 590 280 560 400 590M-10 770C80 748 180 790 236 738S330 700 400 712M64 118C40 180 40 230 30 256M150 170C146 220 160 260 152 292M88 380C140 372 180 384 226 372M236 430C200 470 180 500 176 560M280 270C284 320 270 360 290 418M236 738C232 680 250 630 240 577M52 658C60 720 40 760 46 854"/></symbol></svg>
+<div id="splash" class="scene"><svg viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#roads" class="roads"/><path class="way" pathLength="1" d="M70 610C130 600 160 584 176 560S184 486 236 430C216 350 250 300 262 214C282 216 300 212 318 206"/><circle class="from" cx="70" cy="610" r="9"/><circle class="to" cx="318" cy="206" r="10"/></svg><div class="words"><b>RoutePlanner</b></div></div>
+<div id="app"></div>
+<script>
+// Intro in the chosen route colour; no replay when the app reloads itself for an update.
+try { var pre = JSON.parse(localStorage.getItem('settings') || '{}'); if (pre.v > 1 && pre.accent) document.documentElement.style.setProperty('--accent', pre.accent); } catch (e) {}
+try { if (sessionStorage.getItem('quick')) { sessionStorage.removeItem('quick'); document.getElementById('splash').className += ' quick'; } } catch (e) {}
+</script>
 <script>
 // Safety net: if the app crashes or never starts, show why and offer a reset instead of a black screen.
 (function () {
