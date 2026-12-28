@@ -272,7 +272,7 @@ export function App() {
     <main class="glass sheet" ref={sheet} style={kb ? `bottom:${kb + 8}px` : ''}>
       <Credit />
       <Fold instant={!!panel} open={open} setOpen={setOpen} label={t(open ? 'collapse' : 'expand')}>
-        <div class="seg">{SPORTS.map((s) => <Ic key={s} n={s} on={sport === s} tip={t(s)} onTip={say} onClick={() => setSport(s)} />)}</div>
+        <div class="seg sports">{SPORTS.map((s) => <Ic key={s} n={s} on={sport === s} tip={t(s)} onTip={say} onClick={() => setSport(s)} />)}</div>
         <div class="row2">
           <div class="seg">
             <Ic n="loop" on={mode === 'loop'} tip={t('loop')} onTip={say} onClick={() => { setMode('loop'); setErr(''); }} />
