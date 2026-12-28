@@ -1,4 +1,4 @@
-# RoutePlanner
+# Rouple
 
 Mobiele PWA die automatisch 3 routes (lus of A→B) voorstelt, met GPX-export naar Garmin.
 

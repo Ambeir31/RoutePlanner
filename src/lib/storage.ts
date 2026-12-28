@@ -41,7 +41,7 @@ export const saveLast = (l: Omit<Last, 'at'>) => write('last', { ...l, at: Date.
 
 export interface SavedRoute { id: string; name: string; sport: Sport; savedAt: number; route: Route }
 const open = () => new Promise<IDBDatabase>((res, rej) => {
-  const r = indexedDB.open('routeplanner', 1);
+  const r = indexedDB.open('routeplanner', 1); // the app's first name; renaming this would lose everyone's saved routes
   r.onupgradeneeded = () => { r.result.createObjectStore('routes', { keyPath: 'id' }); r.result.createObjectStore('places', { keyPath: 'id' }); };
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 });

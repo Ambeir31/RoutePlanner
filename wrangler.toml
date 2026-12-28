@@ -1,3 +1,4 @@
+# Keep this name: it is the web address of the app and the link with the Cloudflare build.
 name = "routeplanner"
 main = "worker/src/index.ts"
 compatibility_date = "2025-01-01"

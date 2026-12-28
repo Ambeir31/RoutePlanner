@@ -5,7 +5,7 @@ export interface VPath extends Tidy { turns: number }
 export interface Edge { length: number; surface?: string; road_class?: string; use?: string }
 
 const V = 'https://valhalla1.openstreetmap.de';
-const HEAD = { 'content-type': 'application/json', 'user-agent': 'RoutePlanner/1.0 (personal route app)' };
+const HEAD = { 'content-type': 'application/json', 'user-agent': 'Rouple/1.0 (personal route app)' };
 /** Collects why requests failed, per incoming request (never shared between users). */
 export interface Ctx { noRoad?: boolean; down?: boolean }
 

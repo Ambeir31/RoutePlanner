@@ -10,7 +10,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       workbox: { navigateFallbackDenylist: [/^\/api/] },
       manifest: {
-        name: 'RoutePlanner', short_name: 'Routes', display: 'standalone',
+        name: 'Rouple', short_name: 'Rouple', display: 'standalone',
         background_color: '#0a0a0c', theme_color: '#0a0a0c', start_url: '/', id: '/', lang: 'nl', orientation: 'portrait',
         description: 'Maakt loop-, wandel- en fietsroutes op maat.',
         icons: [

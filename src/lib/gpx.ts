@@ -8,7 +8,7 @@ export function toGpx(route: Route, name: string): string {
   const s = route.coords[0], e = route.coords[route.coords.length - 1];
   const wpt = (c: typeof s, n: string) => `<wpt lat="${c[1].toFixed(6)}" lon="${c[0].toFixed(6)}"><name>${n}</name></wpt>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="RoutePlanner" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Rouple" xmlns="http://www.topografix.com/GPX/1/1">
 ${wpt(s, 'Start')}${wpt(e, 'Finish')}
 <trk><name>${esc(name)}</name><trkseg>${pts}</trkseg></trk>
 </gpx>`;
